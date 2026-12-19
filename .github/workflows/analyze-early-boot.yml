@@ -1,0 +1,43 @@
+name: Analyze Odin early boot disassembly
+
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  disassemble:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download vmlinux from validated v6.18.39 run
+        uses: actions/download-artifact@v4
+        with:
+          name: odin-linux-6.18.39-mainline
+          repository: azimeinei/odin-linux-6.18.39
+          run-id: 50524098523
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: input
+
+      - name: Inspect early boot symbols
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p output
+          llvm-nm -n input/vmlinux | grep -E ' (record_mmu_state|preserve_boot_args|init_kernel_el|__cpu_setup|__primary_switch)$' > output/early_symbols.txt
+          for sym in record_mmu_state preserve_boot_args init_kernel_el __cpu_setup __primary_switch; do
+            llvm-objdump --disassemble --no-show-raw-insn --symbolize-operands \
+              --disassemble-symbols="$sym" input/vmlinux > "output/${sym}.asm"
+          done
+          llvm-objdump --disassemble --no-show-raw-insn --symbolize-operands \
+            --start-address=0xffffffc081f5084c --stop-address=0xffffffc081f50c00 input/vmlinux \
+            > output/cpu_setup_range.asm
+          sha256sum output/* > output/SHA256SUMS
+
+      - name: Upload early boot analysis
+        uses: actions/upload-artifact@v4
+        with:
+          name: odin-6.18.39-early-boot-disassembly
+          path: output/*
+          retention-days: 14
