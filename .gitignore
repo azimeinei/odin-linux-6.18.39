@@ -1,0 +1,13 @@
+linux-6.18.39/
+out*/
+artifact/
+dist/
+*.img
+*.bin
+*.ftb
+*.cpio
+*.mbn
+*.elf
+.config
+*.dtb
+*.dtbo

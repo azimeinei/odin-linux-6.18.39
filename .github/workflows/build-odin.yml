@@ -1,0 +1,69 @@
+name: Build Odin Linux 6.18.39
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout Odin board port
+        uses: actions/checkout@v4
+
+      - name: Install kernel build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld llvm bc bison flex libssl-dev libelf-dev libdw-dev pahole \
+            device-tree-compiler python3 python3-pip cpio
+
+      - name: Download and verify official Linux v6.18.39
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fL --retry 5 --retry-all-errors \
+            https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.39.tar.xz \
+            -o linux-6.18.39.tar.xz
+          echo 'a7a7e3d2ae9d95e74197223a8d4eb5f6be7aac21b6e6de27e9685d001c1f8cb0  linux-6.18.39.tar.xz' | sha256sum -c -
+          tar -xf linux-6.18.39.tar.xz
+
+      - name: Apply Odin mainline board port
+        run: python3 tools/apply_odin_board.py linux-6.18.39
+
+      - name: Static audits and configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 linux-6.18.39/tools/odin_audit_dts_port.py
+          mkdir -p linux-6.18.39/out-odin
+          python3 linux-6.18.39/tools/odin_apply_minimal_config.py linux-6.18.39/out-odin/.config
+          make -C linux-6.18.39 ARCH=arm64 LLVM=1 O=out-odin olddefconfig
+          python3 linux-6.18.39/tools/odin_validate_minimal_config.py linux-6.18.39/arch/arm64/configs/odin_6.18.39_minimal.config
+
+      - name: Build Image.gz and device trees
+        run: make -C linux-6.18.39 -j"$(nproc)" ARCH=arm64 LLVM=1 O=out-odin Image.gz dtbs
+
+      - name: Validate and stage artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          image=linux-6.18.39/out-odin/arch/arm64/boot/Image.gz
+          dtb=linux-6.18.39/out-odin/arch/arm64/boot/dts/qcom/sm8350-xiaomi-odin.dtb
+          test -s "$image"
+          test -s "$dtb"
+          mkdir -p artifact
+          cp "$image" artifact/Image.gz
+          cp "$dtb" artifact/sm8350-xiaomi-odin.dtb
+          cp linux-6.18.39/out-odin/.config artifact/kernel.config
+          cat linux-6.18.39/out-odin/include/config/kernel.release > artifact/kernel.release
+          sha256sum artifact/* > artifact/SHA256SUMS
+
+      - name: Upload mainline build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: odin-linux-6.18.39-mainline
+          path: artifact/*
+          retention-days: 14
