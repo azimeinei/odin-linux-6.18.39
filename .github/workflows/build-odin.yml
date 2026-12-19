@@ -44,7 +44,7 @@ jobs:
           python3 linux-6.18.39/tools/odin_validate_minimal_config.py linux-6.18.39/arch/arm64/configs/odin_6.18.39_minimal.config
 
       - name: Build Image.gz, vmlinux, symbols and device trees
-        run: make -C linux-6.18.39 -j"$(nproc)" ARCH=arm64 LLVM=1 O=out-odin Image.gz dtbs vmlinux System.map
+        run: make -C linux-6.18.39 -j"$(nproc)" ARCH=arm64 LLVM=1 O=out-odin Image.gz dtbs vmlinux
 
       - name: Validate and stage artifacts
         shell: bash
@@ -58,6 +58,7 @@ jobs:
           cp "$image" artifact/Image.gz
           cp "$dtb" artifact/sm8350-xiaomi-odin.dtb
           cp linux-6.18.39/out-odin/vmlinux artifact/vmlinux
+          test -s linux-6.18.39/out-odin/System.map
           cp linux-6.18.39/out-odin/System.map artifact/System.map
           llvm-nm -n artifact/vmlinux | grep -E ' (record_mmu_state|preserve_boot_args|init_kernel_el|__cpu_setup|__primary_switch)$' > artifact/early_symbols.txt
           llvm-objdump --disassemble --no-show-raw-insn artifact/vmlinux --symbolize-operands \
