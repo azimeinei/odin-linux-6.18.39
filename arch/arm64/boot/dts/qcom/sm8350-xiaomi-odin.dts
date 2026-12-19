@@ -632,10 +632,6 @@
 	status = "okay";
 };
 
-&gpu_zap_shader {
-	firmware-name = "qcom/sm8350/xiaomi/odin/a660_zap.mbn";
-};
-
 &i2c13 {
 	clock-frequency = <400000>;
 
@@ -753,12 +749,6 @@
 
 &ipa {
 	firmware-name = "qcom/sm8350/xiaomi/odin/ipa_fws.mbn";
-
-	status = "okay";
-};
-
-&iris {
-	firmware-name = "qcom/sm8350/xiaomi/odin/vpu20_4v.mbn";
 
 	status = "okay";
 };
