@@ -9,6 +9,13 @@ parser.add_argument(
     action="store_true",
     help="apply the experimental CPACR_EL1/MDSCR_EL1 deferral in __cpu_setup()",
 )
+parser.add_argument(
+    "--odin-text-offset",
+    type=lambda value: int(value, 0),
+    choices=(0x80000,),
+    metavar="0x80000",
+    help="experimental ARM64 Image offset matching the observed stock load address; not a proven fix",
+)
 args = parser.parse_args()
 
 repo = Path(__file__).resolve().parents[1]
@@ -34,7 +41,7 @@ if entry not in text:
     if anchor not in text:
         raise SystemExit("cannot locate SM8350 DTB insertion anchor")
     text = text.replace(anchor, anchor + "\n" + entry, 1)
-    mk.write_text(text, encoding="utf-8")
+    mk.write_text(text, encoding="utf-8", newline="\n")
 print(f"installed {target}, {config_dst}, and Odin config/audit helpers")
 
 if args.defer_early_sysregs:
@@ -51,5 +58,20 @@ if args.defer_early_sysregs:
 """
     if old not in proc_text:
         raise SystemExit("cannot locate __cpu_setup CPACR/MDSCR sequence")
-    proc.write_text(proc_text.replace(old, new, 1), encoding="utf-8")
+    proc.write_text(proc_text.replace(old, new, 1), encoding="utf-8", newline="\n")
     print(f"applied experimental early sysreg deferral to {proc}")
+
+if args.odin_text_offset is not None:
+    head = root / "arch/arm64/kernel/head.S"
+    head_text = head.read_text(encoding="utf-8")
+    old = (
+        "\t.quad\t0\t\t\t\t// Image load offset from start of RAM, little-endian\n"
+    )
+    new = (
+        f"\t.quad\t0x{args.odin_text_offset:x}\t\t\t\t// "
+        "Image load offset from start of RAM, little-endian\n"
+    )
+    if head_text.count(old) != 1:
+        raise SystemExit("cannot uniquely locate ARM64 Image text_offset field")
+    head.write_text(head_text.replace(old, new, 1), encoding="utf-8", newline="\n")
+    print(f"set ARM64 Image text_offset to {args.odin_text_offset:#x} in {head}")

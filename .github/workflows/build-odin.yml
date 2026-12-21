@@ -2,6 +2,12 @@ name: Build Odin Linux 6.18.39
 
 on:
   workflow_dispatch:
+    inputs:
+      odin_text_offset_80000:
+        description: "Build an Odin load-offset compatibility candidate"
+        type: boolean
+        required: false
+        default: false
   push:
     branches:
       - main
@@ -35,11 +41,19 @@ jobs:
 
       - name: Apply Odin mainline board port
         shell: bash
+        env:
+          ODIN_TEXT_OFFSET_80000: ${{ inputs.odin_text_offset_80000 }}
         run: |
           set -euo pipefail
           sha256sum linux-6.18.39/arch/arm64/mm/proc.S > proc.S.sha256
-          python3 tools/apply_odin_board.py linux-6.18.39
+          sha256sum linux-6.18.39/arch/arm64/kernel/head.S > head.S.before.sha256
+          apply_args=()
+          if [[ "${ODIN_TEXT_OFFSET_80000:-false}" == "true" ]]; then
+            apply_args+=(--odin-text-offset 0x80000)
+          fi
+          python3 tools/apply_odin_board.py linux-6.18.39 "${apply_args[@]}"
           sha256sum --check proc.S.sha256
+          sha256sum linux-6.18.39/arch/arm64/kernel/head.S > head.S.sha256
 
       - name: Static audits and configuration
         shell: bash
@@ -56,13 +70,23 @@ jobs:
 
       - name: Validate and stage artifacts
         shell: bash
+        env:
+          ODIN_TEXT_OFFSET_80000: ${{ inputs.odin_text_offset_80000 }}
         run: |
           set -euo pipefail
           image=linux-6.18.39/out-odin/arch/arm64/boot/Image.gz
+          raw_image=linux-6.18.39/out-odin/arch/arm64/boot/Image
           dtb=linux-6.18.39/out-odin/arch/arm64/boot/dts/qcom/sm8350-xiaomi-odin.dtb
           test -s "$image"
+          test -s "$raw_image"
           test -s "$dtb"
           mkdir -p artifact
+          expected_text_offset=0
+          if [[ "${ODIN_TEXT_OFFSET_80000:-false}" == "true" ]]; then
+            expected_text_offset=0x80000
+          fi
+          python3 tools/odin_validate_arm64_image.py "$raw_image" \
+            --expected-text-offset "$expected_text_offset" | tee artifact/image_header.txt
           cp "$image" artifact/Image.gz
           cp "$dtb" artifact/sm8350-xiaomi-odin.dtb
           cp linux-6.18.39/out-odin/vmlinux artifact/vmlinux
@@ -74,12 +98,14 @@ jobs:
             > artifact/early_disassembly.txt
           cp linux-6.18.39/out-odin/.config artifact/kernel.config
           cp proc.S.sha256 artifact/source-proc.S.sha256
+          cp head.S.before.sha256 artifact/source-head.S.before.sha256
+          cp head.S.sha256 artifact/source-head.S.sha256
           cat linux-6.18.39/out-odin/include/config/kernel.release > artifact/kernel.release
           sha256sum artifact/* > artifact/SHA256SUMS
 
       - name: Upload mainline build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: odin-linux-6.18.39-mainline
+          name: ${{ github.event_name == 'workflow_dispatch' && inputs.odin_text_offset_80000 && 'odin-linux-6.18.39-textoffset-80000' || 'odin-linux-6.18.39-mainline' }}
           path: artifact/*
           retention-days: 14
