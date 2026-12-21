@@ -1,10 +1,18 @@
 """Copy the Odin mainline DTB port into an extracted Linux v6.18.39 source tree."""
+import argparse
 from pathlib import Path
-import sys
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("linux_source_root", type=Path)
+parser.add_argument(
+    "--defer-early-sysregs",
+    action="store_true",
+    help="apply the experimental CPACR_EL1/MDSCR_EL1 deferral in __cpu_setup()",
+)
+args = parser.parse_args()
+
 repo = Path(__file__).resolve().parents[1]
-if len(sys.argv) != 2:
-    raise SystemExit("usage: apply_odin_board.py <linux-source-root>")
-root = Path(sys.argv[1]).resolve()
+root = args.linux_source_root.resolve()
 if not (root / "Makefile").is_file():
     raise SystemExit(f"not a Linux source tree: {root}")
 rel = Path("arch/arm64/boot/dts/qcom")
@@ -29,22 +37,19 @@ if entry not in text:
     mk.write_text(text, encoding="utf-8")
 print(f"installed {target}, {config_dst}, and Odin config/audit helpers")
 
-# Odin early-boot experiment: defer the CPACR/MDSCR writes in __cpu_setup().
-# Stock 5.4 performs these writes later in its per-CPU path; removing them from
-# the first MMU-on preparation sequence lets us distinguish a system-register
-# trap from the surrounding TLB/cache setup without copying vendor code.
-proc = root / "arch/arm64/mm/proc.S"
-proc_text = proc.read_text(encoding="utf-8")
-old = """\tmsr\tcpacr_el1, xzr\t\t\t// Reset cpacr_el1
+if args.defer_early_sysregs:
+    proc = root / "arch/arm64/mm/proc.S"
+    proc_text = proc.read_text(encoding="utf-8")
+    old = """\tmsr\tcpacr_el1, xzr\t\t\t// Reset cpacr_el1
 \tmov\tx1, MDSCR_EL1_TDCC\t\t// Reset mdscr_el1 and disable
 \tmsr\tmdscr_el1, x1\t\t\t// access to the DCC from EL0
 """
-new = """\t// Odin experiment: defer CPACR_EL1/MDSCR_EL1 writes past early setup.
+    new = """\t// Odin experiment: defer CPACR_EL1/MDSCR_EL1 writes past early setup.
 \tnop
 \tnop
 \tnop
 """
-if old not in proc_text:
-    raise SystemExit("cannot locate __cpu_setup CPACR/MDSCR sequence")
-proc.write_text(proc_text.replace(old, new, 1), encoding="utf-8")
-print(f"patched {proc} to defer early CPACR_EL1/MDSCR_EL1 writes")
+    if old not in proc_text:
+        raise SystemExit("cannot locate __cpu_setup CPACR/MDSCR sequence")
+    proc.write_text(proc_text.replace(old, new, 1), encoding="utf-8")
+    print(f"applied experimental early sysreg deferral to {proc}")

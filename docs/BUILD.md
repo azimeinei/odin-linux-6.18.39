@@ -17,4 +17,6 @@ make -C linux-6.18.39 -j"$(nproc)" ARCH=arm64 LLVM=1 O=out-odin Image.gz dtbs
 
 The workflow currently builds the kernel and board DTB only. To make a boot image for the handset, use the user's local stock boot v3 backup and local AVB tooling; do not put those private stock images into this repository or artifact.
 
+The board-apply step leaves upstream `arch/arm64/mm/proc.S` unchanged by default. The earlier CPACR_EL1/MDSCR_EL1 deferral is an experiment, not part of the baseline; reproduce it only by passing `--defer-early-sysregs` to `apply_odin_board.py`.
+
 Before `fastboot boot`, confirm stock `uname`, userdata readability, correct active slot, boot image header and AVB footer. Do not flash partitions during first tests.

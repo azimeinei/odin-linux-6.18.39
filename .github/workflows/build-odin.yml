@@ -34,7 +34,12 @@ jobs:
           tar -xf linux-6.18.39.tar.xz
 
       - name: Apply Odin mainline board port
-        run: python3 tools/apply_odin_board.py linux-6.18.39
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha256sum linux-6.18.39/arch/arm64/mm/proc.S > proc.S.sha256
+          python3 tools/apply_odin_board.py linux-6.18.39
+          sha256sum --check proc.S.sha256
 
       - name: Static audits and configuration
         shell: bash
@@ -68,6 +73,7 @@ jobs:
             | awk '/<record_mmu_state>:/,/^$/{print}; /<preserve_boot_args>:/,/^$/{print}; /<init_kernel_el>:/,/^$/{print}; /<__cpu_setup>:/,/^$/{print}; /<__primary_switch>:/,/^$/{print}' \
             > artifact/early_disassembly.txt
           cp linux-6.18.39/out-odin/.config artifact/kernel.config
+          cp proc.S.sha256 artifact/source-proc.S.sha256
           cat linux-6.18.39/out-odin/include/config/kernel.release > artifact/kernel.release
           sha256sum artifact/* > artifact/SHA256SUMS
 
