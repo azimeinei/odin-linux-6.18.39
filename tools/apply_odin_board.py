@@ -16,6 +16,11 @@ parser.add_argument(
     metavar="0x80000",
     help="experimental ARM64 Image offset matching the observed stock load address; not a proven fix",
 )
+parser.add_argument(
+    "--mask-early-debug",
+    action="store_true",
+    help="mask PSTATE.D at primary_entry as an opt-in ABL handoff experiment",
+)
 args = parser.parse_args()
 
 repo = Path(__file__).resolve().parents[1]
@@ -75,3 +80,19 @@ if args.odin_text_offset is not None:
         raise SystemExit("cannot uniquely locate ARM64 Image text_offset field")
     head.write_text(head_text.replace(old, new, 1), encoding="utf-8", newline="\n")
     print(f"set ARM64 Image text_offset to {args.odin_text_offset:#x} in {head}")
+
+if args.mask_early_debug:
+    head = root / "arch/arm64/kernel/head.S"
+    head_text = head.read_text(encoding="utf-8")
+    old = """SYM_CODE_START(primary_entry)
+\tbl\trecord_mmu_state
+"""
+    new = """SYM_CODE_START(primary_entry)
+\tmsr\tdaifset, #8
+\tisb
+\tbl\trecord_mmu_state
+"""
+    if head_text.count(old) != 1:
+        raise SystemExit("cannot uniquely locate primary_entry")
+    head.write_text(head_text.replace(old, new, 1), encoding="utf-8", newline="\n")
+    print(f"masked PSTATE.D at the first primary_entry instructions in {head}")

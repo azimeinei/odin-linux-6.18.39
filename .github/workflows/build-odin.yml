@@ -8,6 +8,11 @@ on:
         type: boolean
         required: false
         default: false
+      odin_mask_early_debug:
+        description: "Opt-in: mask PSTATE.D at the first primary_entry instructions"
+        type: boolean
+        required: false
+        default: false
   push:
     branches:
       - main
@@ -43,6 +48,7 @@ jobs:
         shell: bash
         env:
           ODIN_TEXT_OFFSET_80000: ${{ inputs.odin_text_offset_80000 }}
+          ODIN_MASK_EARLY_DEBUG: ${{ inputs.odin_mask_early_debug }}
         run: |
           set -euo pipefail
           sha256sum linux-6.18.39/arch/arm64/mm/proc.S > proc.S.sha256
@@ -50,6 +56,9 @@ jobs:
           apply_args=()
           if [[ "${ODIN_TEXT_OFFSET_80000:-false}" == "true" ]]; then
             apply_args+=(--odin-text-offset 0x80000)
+          fi
+          if [[ "${ODIN_MASK_EARLY_DEBUG:-false}" == "true" ]]; then
+            apply_args+=(--mask-early-debug)
           fi
           python3 tools/apply_odin_board.py linux-6.18.39 "${apply_args[@]}"
           sha256sum --check proc.S.sha256
@@ -59,6 +68,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          python3 -m unittest discover -s tools -p 'test_*.py'
           python3 linux-6.18.39/tools/odin_audit_dts_port.py
           mkdir -p linux-6.18.39/out-odin
           python3 linux-6.18.39/tools/odin_apply_minimal_config.py linux-6.18.39/out-odin/.config
@@ -72,6 +82,7 @@ jobs:
         shell: bash
         env:
           ODIN_TEXT_OFFSET_80000: ${{ inputs.odin_text_offset_80000 }}
+          ODIN_MASK_EARLY_DEBUG: ${{ inputs.odin_mask_early_debug }}
         run: |
           set -euo pipefail
           image=linux-6.18.39/out-odin/arch/arm64/boot/Image.gz
@@ -92,10 +103,14 @@ jobs:
           cp linux-6.18.39/out-odin/vmlinux artifact/vmlinux
           test -s linux-6.18.39/out-odin/System.map
           cp linux-6.18.39/out-odin/System.map artifact/System.map
-          llvm-nm -n artifact/vmlinux | grep -E ' (record_mmu_state|preserve_boot_args|init_kernel_el|__cpu_setup|__primary_switch)$' > artifact/early_symbols.txt
+          llvm-nm -n artifact/vmlinux | grep -E ' (primary_entry|record_mmu_state|preserve_boot_args|init_kernel_el|__cpu_setup|__primary_switch)$' > artifact/early_symbols.txt
           llvm-objdump --disassemble --no-show-raw-insn artifact/vmlinux --symbolize-operands \
-            | awk '/<record_mmu_state>:/,/^$/{print}; /<preserve_boot_args>:/,/^$/{print}; /<init_kernel_el>:/,/^$/{print}; /<__cpu_setup>:/,/^$/{print}; /<__primary_switch>:/,/^$/{print}' \
+            | awk '/<primary_entry>:/,/^$/{print}; /<record_mmu_state>:/,/^$/{print}; /<preserve_boot_args>:/,/^$/{print}; /<init_kernel_el>:/,/^$/{print}; /<__cpu_setup>:/,/^$/{print}; /<__primary_switch>:/,/^$/{print}' \
             > artifact/early_disassembly.txt
+          if [[ "${ODIN_MASK_EARLY_DEBUG:-false}" == "true" ]]; then
+            grep -Eiq 'msr[[:space:]]+daifset,[[:space:]]*#(0x)?8([[:space:]]|$)' \
+              artifact/early_disassembly.txt
+          fi
           cp linux-6.18.39/out-odin/.config artifact/kernel.config
           cp proc.S.sha256 artifact/source-proc.S.sha256
           cp head.S.before.sha256 artifact/source-head.S.before.sha256
@@ -106,6 +121,6 @@ jobs:
       - name: Upload mainline build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ github.event_name == 'workflow_dispatch' && inputs.odin_text_offset_80000 && 'odin-linux-6.18.39-textoffset-80000' || 'odin-linux-6.18.39-mainline' }}
+          name: ${{ github.event_name == 'workflow_dispatch' && (inputs.odin_text_offset_80000 || inputs.odin_mask_early_debug) && 'odin-linux-6.18.39-experimental' || 'odin-linux-6.18.39-mainline' }}
           path: artifact/*
           retention-days: 14

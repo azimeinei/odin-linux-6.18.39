@@ -19,4 +19,6 @@ The workflow currently builds the kernel and board DTB only. To make a boot imag
 
 The board-apply step leaves upstream `arch/arm64/mm/proc.S` unchanged by default. The earlier CPACR_EL1/MDSCR_EL1 deferral is an experiment, not part of the baseline; reproduce it only by passing `--defer-early-sysregs` to `apply_odin_board.py`.
 
+The `--mask-early-debug` workflow option is a separate, opt-in handoff experiment. It adds `msr daifset, #8` and `isb` before the first `primary_entry` call and verifies the assembled instruction in the artifact disassembly. It is not included in the default build or a confirmed boot fix. Do not combine it with unrelated experiments when using it to diagnose the incoming debug-mask state.
+
 Before `fastboot boot`, confirm stock `uname`, userdata readability, correct active slot, boot image header and AVB footer. Do not flash partitions during first tests.
