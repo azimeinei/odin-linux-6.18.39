@@ -13,6 +13,11 @@ on:
         type: boolean
         required: false
         default: false
+      odin_ramoops_diagnostic:
+        description: "Opt-in: reserve 2 MiB of the stock removed-memory region for pstore"
+        type: boolean
+        required: false
+        default: false
   push:
     branches:
       - main
@@ -49,6 +54,7 @@ jobs:
         env:
           ODIN_TEXT_OFFSET_80000: ${{ inputs.odin_text_offset_80000 }}
           ODIN_MASK_EARLY_DEBUG: ${{ inputs.odin_mask_early_debug }}
+          ODIN_RAMOOPS_DIAGNOSTIC: ${{ inputs.odin_ramoops_diagnostic }}
         run: |
           set -euo pipefail
           sha256sum linux-6.18.39/arch/arm64/mm/proc.S > proc.S.sha256
@@ -59,6 +65,9 @@ jobs:
           fi
           if [[ "${ODIN_MASK_EARLY_DEBUG:-false}" == "true" ]]; then
             apply_args+=(--mask-early-debug)
+          fi
+          if [[ "${ODIN_RAMOOPS_DIAGNOSTIC:-false}" == "true" ]]; then
+            apply_args+=(--ramoops-diagnostic)
           fi
           python3 tools/apply_odin_board.py linux-6.18.39 "${apply_args[@]}"
           sha256sum --check proc.S.sha256
@@ -83,6 +92,7 @@ jobs:
         env:
           ODIN_TEXT_OFFSET_80000: ${{ inputs.odin_text_offset_80000 }}
           ODIN_MASK_EARLY_DEBUG: ${{ inputs.odin_mask_early_debug }}
+          ODIN_RAMOOPS_DIAGNOSTIC: ${{ inputs.odin_ramoops_diagnostic }}
         run: |
           set -euo pipefail
           image=linux-6.18.39/out-odin/arch/arm64/boot/Image.gz
@@ -91,6 +101,12 @@ jobs:
           test -s "$image"
           test -s "$raw_image"
           test -s "$dtb"
+          if [[ "${ODIN_RAMOOPS_DIAGNOSTIC:-false}" == "true" ]]; then
+            node=/reserved-memory/ramoops@d8800000
+            test "$(fdtget -t s "$dtb" "$node" compatible)" = "ramoops"
+            test "$(fdtget -t x "$dtb" "$node" reg)" = "0 d8800000 0 200000"
+            fdtget -p "$dtb" "$node" | grep -Fxq no-map
+          fi
           mkdir -p artifact
           expected_text_offset=0
           if [[ "${ODIN_TEXT_OFFSET_80000:-false}" == "true" ]]; then
@@ -112,15 +128,23 @@ jobs:
               artifact/early_disassembly.txt
           fi
           cp linux-6.18.39/out-odin/.config artifact/kernel.config
+          if [[ "${ODIN_RAMOOPS_DIAGNOSTIC:-false}" == "true" ]]; then
+            grep -Fxq 'CONFIG_PSTORE_RAM=y' artifact/kernel.config
+          fi
+          sha256sum linux-6.18.39/arch/arm64/boot/dts/qcom/sm8350-xiaomi-odin.dts \
+            > artifact/source-odin-dts.sha256
           cp proc.S.sha256 artifact/source-proc.S.sha256
           cp head.S.before.sha256 artifact/source-head.S.before.sha256
           cp head.S.sha256 artifact/source-head.S.sha256
+          printf 'odin_text_offset_80000=%s\nodin_mask_early_debug=%s\nodin_ramoops_diagnostic=%s\n' \
+            "${ODIN_TEXT_OFFSET_80000:-false}" "${ODIN_MASK_EARLY_DEBUG:-false}" \
+            "${ODIN_RAMOOPS_DIAGNOSTIC:-false}" > artifact/build_options.txt
           cat linux-6.18.39/out-odin/include/config/kernel.release > artifact/kernel.release
           sha256sum artifact/* > artifact/SHA256SUMS
 
       - name: Upload mainline build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ github.event_name == 'workflow_dispatch' && (inputs.odin_text_offset_80000 || inputs.odin_mask_early_debug) && 'odin-linux-6.18.39-experimental' || 'odin-linux-6.18.39-mainline' }}
+          name: ${{ github.event_name == 'workflow_dispatch' && (inputs.odin_text_offset_80000 || inputs.odin_mask_early_debug || inputs.odin_ramoops_diagnostic) && 'odin-linux-6.18.39-experimental' || 'odin-linux-6.18.39-mainline' }}
           path: artifact/*
           retention-days: 14

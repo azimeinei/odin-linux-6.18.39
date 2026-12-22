@@ -21,6 +21,11 @@ parser.add_argument(
     action="store_true",
     help="mask PSTATE.D at primary_entry as an opt-in ABL handoff experiment",
 )
+parser.add_argument(
+    "--ramoops-diagnostic",
+    action="store_true",
+    help="reserve 2 MiB inside Odin's existing bootloader-reserved region for pstore",
+)
 args = parser.parse_args()
 
 repo = Path(__file__).resolve().parents[1]
@@ -32,6 +37,30 @@ source = repo / rel / "sm8350-xiaomi-odin.dts"
 target = root / rel / source.name
 target.parent.mkdir(parents=True, exist_ok=True)
 target.write_bytes(source.read_bytes())
+if args.ramoops_diagnostic:
+    dts = target.read_text(encoding="utf-8")
+    old = """\t\tremoved_mem: memory@d8800000 {
+\t\t\t/* Match stock vendor_boot: removed_region@d8800000, 160 MiB. */
+\t\t\treg = <0x0 0xd8800000 0x0 0x0a000000>;
+\t\t\tno-map;
+\t\t};"""
+    new = """\t\tramoops@d8800000 {
+\t\t\tcompatible = "ramoops";
+\t\t\treg = <0x0 0xd8800000 0x0 0x200000>;
+\t\t\tno-map;
+\t\t\tconsole-size = <0x100000>;
+\t\t\trecord-size = <0x40000>;
+\t\t\tecc-size = <16>;
+\t\t};
+
+\t\tremoved_mem: memory@d8a00000 {
+\t\t\t/* Preserve the remainder of stock's 160 MiB reserved span. */
+\t\t\treg = <0x0 0xd8a00000 0x0 0x09e00000>;
+\t\t\tno-map;
+\t\t};"""
+    if dts.count(old) != 1 or "ramoops@" in dts:
+        raise SystemExit("cannot uniquely split the stock Odin removed-memory region")
+    target.write_text(dts.replace(old, new, 1), encoding="utf-8", newline="\n")
 config_src = repo / "arch/arm64/configs/odin_6.18.39_minimal.config"
 config_dst = root / "arch/arm64/configs/odin_6.18.39_minimal.config"
 config_dst.write_bytes(config_src.read_bytes())
@@ -48,6 +77,8 @@ if entry not in text:
     text = text.replace(anchor, anchor + "\n" + entry, 1)
     mk.write_text(text, encoding="utf-8", newline="\n")
 print(f"installed {target}, {config_dst}, and Odin config/audit helpers")
+if args.ramoops_diagnostic:
+    print("enabled 2 MiB pstore RAM within the unchanged stock reserved span")
 
 if args.defer_early_sysregs:
     proc = root / "arch/arm64/mm/proc.S"

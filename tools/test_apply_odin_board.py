@@ -41,9 +41,79 @@ class ApplyOdinBoardTests(unittest.TestCase):
     def test_default_keeps_entry_and_offset_upstream(self):
         self.run_apply()
         head = (self.root / "arch/arm64/kernel/head.S").read_text()
+        dts = (self.root / "arch/arm64/boot/dts/qcom/sm8350-xiaomi-odin.dts").read_text()
         self.assertIn(PRIMARY_ENTRY, head)
         self.assertIn("\t.quad\t0\t\t\t\t// Image load offset", head)
         self.assertNotIn("daifset", head)
+        self.assertNotIn("ramoops@", dts)
+        self.assertIn("reg = <0x0 0xd8800000 0x0 0x0a000000>;", dts)
+
+    def test_ramoops_diagnostic_splits_stock_reserved_region(self):
+        self.run_apply("--ramoops-diagnostic")
+        dts = (self.root / "arch/arm64/boot/dts/qcom/sm8350-xiaomi-odin.dts").read_text()
+        self.assertIn('ramoops@d8800000 {\n\t\t\tcompatible = "ramoops";', dts)
+        self.assertIn("reg = <0x0 0xd8800000 0x0 0x200000>;", dts)
+        self.assertIn("console-size = <0x100000>;", dts)
+        self.assertIn("record-size = <0x40000>;", dts)
+        self.assertIn("\t\t\tno-map;", dts)
+        self.assertIn("memory@d8a00000", dts)
+        self.assertIn("reg = <0x0 0xd8a00000 0x0 0x09e00000>;", dts)
+        self.assertNotIn("reg = <0x0 0xd8800000 0x0 0x0a000000>;", dts)
+
+    def test_ramoops_audit_validates_reserved_capacity(self):
+        audit = REPO / "tools" / "odin_audit_dts_port.py"
+        with tempfile.TemporaryDirectory() as temp_dir:
+            dts = Path(temp_dir) / "odin.dts"
+            dts.write_text(
+                """/ {
+                    reserved-memory {
+                        removed_mem: memory@d8a00000 {
+                            reg = <0x0 0xd8a00000 0x0 0x09e00000>;
+                            no-map;
+                        };
+                        ramoops@d8800000 {
+                            compatible = "ramoops";
+                            reg = <0x0 0xd8800000 0x0 0x200000>;
+                            no-map;
+                            console-size = <0x100000>;
+                            record-size = <0x40000>;
+                            ecc-size = <16>;
+                        };
+                    };
+                };
+                """,
+                encoding="utf-8",
+            )
+            args = [
+                sys.executable,
+                str(audit),
+                "--dts",
+                str(dts),
+                "--reserved-memory-only",
+            ]
+            result = subprocess.run(args, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+            dts.write_text(
+                dts.read_text(encoding="utf-8").replace(
+                    "record-size = <0x40000>;", "record-size = <0x200000>;"
+                ),
+                encoding="utf-8",
+            )
+            result = subprocess.run(args, capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("record-size", result.stdout)
+
+            dts.write_text(
+                dts.read_text(encoding="utf-8").replace(
+                    "console-size = <0x100000>;",
+                    "console-size = <0x200000>;\n                            pmsg-size = <0x200000>;",
+                ),
+                encoding="utf-8",
+            )
+            result = subprocess.run(args, capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("buffers require", result.stdout)
 
     def test_debug_mask_is_opt_in_and_precedes_first_call(self):
         self.run_apply("--mask-early-debug")
