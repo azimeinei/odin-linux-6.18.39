@@ -36,6 +36,11 @@ parser.add_argument(
     action="store_true",
     help="reserve 2 MiB inside Odin's existing bootloader-reserved region for pstore",
 )
+parser.add_argument(
+    "--no-early-bti",
+    action="store_true",
+    help="omit BTI landing pads from the primary early CPU setup functions",
+)
 args = parser.parse_args()
 
 repo = Path(__file__).resolve().parents[1]
@@ -166,3 +171,24 @@ if args.mask_early_debug:
         raise SystemExit("cannot uniquely locate primary_entry")
     head.write_text(head_text.replace(old, new, 1), encoding="utf-8", newline="\n")
     print(f"masked PSTATE.D at the first primary_entry instructions in {head}")
+
+if args.no_early_bti:
+    head = root / "arch/arm64/kernel/head.S"
+    proc = root / "arch/arm64/mm/proc.S"
+    head_text = head.read_text(encoding="utf-8")
+    proc_text = proc.read_text(encoding="utf-8")
+    replacements = (
+        ("SYM_FUNC_START(init_kernel_el)", "SYM_CODE_START(init_kernel_el)"),
+        ("SYM_FUNC_START(__primary_switch)", "SYM_CODE_START(__primary_switch)"),
+    )
+    for old, new in replacements:
+        if head_text.count(old) != 1:
+            raise SystemExit(f"cannot uniquely locate {old}")
+        head_text = head_text.replace(old, new, 1)
+    old = "SYM_FUNC_START(__cpu_setup)"
+    if proc_text.count(old) != 1:
+        raise SystemExit("cannot uniquely locate SYM_FUNC_START(__cpu_setup)")
+    proc_text = proc_text.replace(old, "SYM_CODE_START(__cpu_setup)", 1)
+    head.write_text(head_text, encoding="utf-8", newline="\n")
+    proc.write_text(proc_text, encoding="utf-8", newline="\n")
+    print("omitted BTI landing pads from init_kernel_el, __primary_switch and __cpu_setup")

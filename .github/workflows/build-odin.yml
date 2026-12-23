@@ -28,6 +28,11 @@ on:
         type: boolean
         required: false
         default: false
+      odin_no_early_bti:
+        description: "Opt-in: omit BTI landing pads from early CPU setup functions"
+        type: boolean
+        required: false
+        default: false
   push:
     branches:
       - main
@@ -67,6 +72,7 @@ jobs:
           ODIN_STOCK_CODE0: ${{ inputs.odin_stock_code0 }}
           ODIN_ASSUME_MMU_OFF: ${{ inputs.odin_assume_mmu_off }}
           ODIN_RAMOOPS_DIAGNOSTIC: ${{ inputs.odin_ramoops_diagnostic }}
+          ODIN_NO_EARLY_BTI: ${{ inputs.odin_no_early_bti }}
         run: |
           set -euo pipefail
           sha256sum linux-6.18.39/arch/arm64/mm/proc.S > proc.S.sha256
@@ -86,6 +92,9 @@ jobs:
           fi
           if [[ "${ODIN_RAMOOPS_DIAGNOSTIC:-false}" == "true" ]]; then
             apply_args+=(--ramoops-diagnostic)
+          fi
+          if [[ "${ODIN_NO_EARLY_BTI:-false}" == "true" ]]; then
+            apply_args+=(--no-early-bti)
           fi
           python3 tools/apply_odin_board.py linux-6.18.39 "${apply_args[@]}"
           sha256sum --check proc.S.sha256
@@ -115,6 +124,7 @@ jobs:
           ODIN_STOCK_CODE0: ${{ inputs.odin_stock_code0 }}
           ODIN_ASSUME_MMU_OFF: ${{ inputs.odin_assume_mmu_off }}
           ODIN_RAMOOPS_DIAGNOSTIC: ${{ inputs.odin_ramoops_diagnostic }}
+          ODIN_NO_EARLY_BTI: ${{ inputs.odin_no_early_bti }}
         run: |
           set -euo pipefail
           image=linux-6.18.39/out-odin/arch/arm64/boot/Image.gz
@@ -162,12 +172,13 @@ jobs:
             "${ODIN_TEXT_OFFSET_80000:-false}" "${ODIN_MASK_EARLY_DEBUG:-false}" \
             "${ODIN_STOCK_CODE0:-false}" "${ODIN_ASSUME_MMU_OFF:-false}" \
             "${ODIN_RAMOOPS_DIAGNOSTIC:-false}" > artifact/build_options.txt
+          printf 'odin_no_early_bti=%s\n' "${ODIN_NO_EARLY_BTI:-false}" >> artifact/build_options.txt
           cat linux-6.18.39/out-odin/include/config/kernel.release > artifact/kernel.release
           sha256sum artifact/* > artifact/SHA256SUMS
 
       - name: Upload mainline build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ github.event_name == 'workflow_dispatch' && (inputs.odin_text_offset_80000 || inputs.odin_mask_early_debug || inputs.odin_stock_code0 || inputs.odin_assume_mmu_off || inputs.odin_ramoops_diagnostic) && 'odin-linux-6.18.39-experimental' || 'odin-linux-6.18.39-mainline' }}
+          name: ${{ github.event_name == 'workflow_dispatch' && (inputs.odin_text_offset_80000 || inputs.odin_mask_early_debug || inputs.odin_stock_code0 || inputs.odin_assume_mmu_off || inputs.odin_ramoops_diagnostic || inputs.odin_no_early_bti) && 'odin-linux-6.18.39-experimental' || 'odin-linux-6.18.39-mainline' }}
           path: artifact/*
           retention-days: 14
