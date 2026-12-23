@@ -27,6 +27,11 @@ parser.add_argument(
     help="use stock Odin's add x13, x18, #0x16 Image code0 instruction",
 )
 parser.add_argument(
+    "--assume-mmu-off",
+    action="store_true",
+    help="assume the ABL handoff has MMU and D-cache disabled",
+)
+parser.add_argument(
     "--ramoops-diagnostic",
     action="store_true",
     help="reserve 2 MiB inside Odin's existing bootloader-reserved region for pstore",
@@ -132,6 +137,19 @@ if args.stock_code0:
         raise SystemExit("cannot uniquely locate EFI Image code0 instruction")
     head.write_text(head_text.replace(old, new, 1), encoding="utf-8", newline="\n")
     print(f"matched stock Image code0 instruction in {head}")
+
+if args.assume_mmu_off:
+    head = root / "arch/arm64/kernel/head.S"
+    head_text = head.read_text(encoding="utf-8")
+    old = "\tbl\trecord_mmu_state\n"
+    new = (
+        "\t// Odin experiment: LinuxLoader hands off with MMU and D-cache off.\n"
+        "\tmov\tx19, xzr\n"
+    )
+    if head_text.count(old) != 1:
+        raise SystemExit("cannot uniquely locate record_mmu_state call")
+    head.write_text(head_text.replace(old, new, 1), encoding="utf-8", newline="\n")
+    print(f"assumed MMU-off handoff in {head}")
 
 if args.mask_early_debug:
     head = root / "arch/arm64/kernel/head.S"

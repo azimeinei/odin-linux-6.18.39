@@ -18,6 +18,11 @@ on:
         type: boolean
         required: false
         default: false
+      odin_assume_mmu_off:
+        description: "Opt-in: assume ABL hands off with MMU and D-cache disabled"
+        type: boolean
+        required: false
+        default: false
       odin_ramoops_diagnostic:
         description: "Opt-in: reserve 2 MiB of the stock removed-memory region for pstore"
         type: boolean
@@ -60,6 +65,7 @@ jobs:
           ODIN_TEXT_OFFSET_80000: ${{ inputs.odin_text_offset_80000 }}
           ODIN_MASK_EARLY_DEBUG: ${{ inputs.odin_mask_early_debug }}
           ODIN_STOCK_CODE0: ${{ inputs.odin_stock_code0 }}
+          ODIN_ASSUME_MMU_OFF: ${{ inputs.odin_assume_mmu_off }}
           ODIN_RAMOOPS_DIAGNOSTIC: ${{ inputs.odin_ramoops_diagnostic }}
         run: |
           set -euo pipefail
@@ -74,6 +80,9 @@ jobs:
           fi
           if [[ "${ODIN_STOCK_CODE0:-false}" == "true" ]]; then
             apply_args+=(--stock-code0)
+          fi
+          if [[ "${ODIN_ASSUME_MMU_OFF:-false}" == "true" ]]; then
+            apply_args+=(--assume-mmu-off)
           fi
           if [[ "${ODIN_RAMOOPS_DIAGNOSTIC:-false}" == "true" ]]; then
             apply_args+=(--ramoops-diagnostic)
@@ -104,6 +113,7 @@ jobs:
           ODIN_TEXT_OFFSET_80000: ${{ inputs.odin_text_offset_80000 }}
           ODIN_MASK_EARLY_DEBUG: ${{ inputs.odin_mask_early_debug }}
           ODIN_STOCK_CODE0: ${{ inputs.odin_stock_code0 }}
+          ODIN_ASSUME_MMU_OFF: ${{ inputs.odin_assume_mmu_off }}
           ODIN_RAMOOPS_DIAGNOSTIC: ${{ inputs.odin_ramoops_diagnostic }}
         run: |
           set -euo pipefail
@@ -148,9 +158,9 @@ jobs:
           cp proc.S.sha256 artifact/source-proc.S.sha256
           cp head.S.before.sha256 artifact/source-head.S.before.sha256
           cp head.S.sha256 artifact/source-head.S.sha256
-          printf 'odin_text_offset_80000=%s\nodin_mask_early_debug=%s\nodin_stock_code0=%s\nodin_ramoops_diagnostic=%s\n' \
+          printf 'odin_text_offset_80000=%s\nodin_mask_early_debug=%s\nodin_stock_code0=%s\nodin_assume_mmu_off=%s\nodin_ramoops_diagnostic=%s\n' \
             "${ODIN_TEXT_OFFSET_80000:-false}" "${ODIN_MASK_EARLY_DEBUG:-false}" \
-            "${ODIN_STOCK_CODE0:-false}" \
+            "${ODIN_STOCK_CODE0:-false}" "${ODIN_ASSUME_MMU_OFF:-false}" \
             "${ODIN_RAMOOPS_DIAGNOSTIC:-false}" > artifact/build_options.txt
           cat linux-6.18.39/out-odin/include/config/kernel.release > artifact/kernel.release
           sha256sum artifact/* > artifact/SHA256SUMS
@@ -158,6 +168,6 @@ jobs:
       - name: Upload mainline build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ github.event_name == 'workflow_dispatch' && (inputs.odin_text_offset_80000 || inputs.odin_mask_early_debug || inputs.odin_stock_code0 || inputs.odin_ramoops_diagnostic) && 'odin-linux-6.18.39-experimental' || 'odin-linux-6.18.39-mainline' }}
+          name: ${{ github.event_name == 'workflow_dispatch' && (inputs.odin_text_offset_80000 || inputs.odin_mask_early_debug || inputs.odin_stock_code0 || inputs.odin_assume_mmu_off || inputs.odin_ramoops_diagnostic) && 'odin-linux-6.18.39-experimental' || 'odin-linux-6.18.39-mainline' }}
           path: artifact/*
           retention-days: 14

@@ -163,6 +163,12 @@ class ApplyOdinBoardTests(unittest.TestCase):
         self.assertIn("\tadd\tx13, x18, #0x16", head)
         self.assertNotIn("efi_signature_nop", head)
 
+    def test_assume_mmu_off_replaces_state_probe(self):
+        self.run_apply("--assume-mmu-off")
+        head = (self.root / "arch/arm64/kernel/head.S").read_text()
+        self.assertIn("\tmov\tx19, xzr", head)
+        self.assertNotIn("\tbl\trecord_mmu_state", head)
+
     def test_missing_entry_fails_closed(self):
         (self.root / "arch/arm64/kernel/head.S").write_text(
             "no matching entry\n", encoding="utf-8"
