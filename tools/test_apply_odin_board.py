@@ -56,9 +56,22 @@ class ApplyOdinBoardTests(unittest.TestCase):
         self.assertIn("console-size = <0x100000>;", dts)
         self.assertIn("record-size = <0x40000>;", dts)
         self.assertIn("\t\t\tno-map;", dts)
-        self.assertIn("memory@d8a00000", dts)
+        self.assertIn("/delete-node/ memory@d8800000;", dts)
+        self.assertIn("odin_removed_mem: memory@d8a00000", dts)
         self.assertIn("reg = <0x0 0xd8a00000 0x0 0x09e00000>;", dts)
         self.assertNotIn("reg = <0x0 0xd8800000 0x0 0x0a000000>;", dts)
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(REPO / "tools" / "odin_audit_dts_port.py"),
+                "--dts",
+                str(self.root / "arch/arm64/boot/dts/qcom/sm8350-xiaomi-odin.dts"),
+                "--reserved-memory-only",
+            ],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_ramoops_audit_validates_reserved_capacity(self):
         audit = REPO / "tools" / "odin_audit_dts_port.py"
@@ -67,7 +80,8 @@ class ApplyOdinBoardTests(unittest.TestCase):
             dts.write_text(
                 """/ {
                     reserved-memory {
-                        removed_mem: memory@d8a00000 {
+                        /delete-node/ memory@d8800000;
+                        odin_removed_mem: memory@d8a00000 {
                             reg = <0x0 0xd8a00000 0x0 0x09e00000>;
                             no-map;
                         };
@@ -93,9 +107,20 @@ class ApplyOdinBoardTests(unittest.TestCase):
             ]
             result = subprocess.run(args, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            valid_dts = dts.read_text(encoding="utf-8")
 
             dts.write_text(
-                dts.read_text(encoding="utf-8").replace(
+                valid_dts.replace(
+                    "                        /delete-node/ memory@d8800000;\n", ""
+                ),
+                encoding="utf-8",
+            )
+            result = subprocess.run(args, capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("must delete the inherited", result.stdout)
+
+            dts.write_text(
+                valid_dts.replace(
                     "record-size = <0x40000>;", "record-size = <0x200000>;"
                 ),
                 encoding="utf-8",
@@ -105,7 +130,7 @@ class ApplyOdinBoardTests(unittest.TestCase):
             self.assertIn("record-size", result.stdout)
 
             dts.write_text(
-                dts.read_text(encoding="utf-8").replace(
+                valid_dts.replace(
                     "console-size = <0x100000>;",
                     "console-size = <0x200000>;\n                            pmsg-size = <0x200000>;",
                 ),

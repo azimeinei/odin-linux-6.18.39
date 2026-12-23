@@ -85,7 +85,9 @@ jobs:
           python3 linux-6.18.39/tools/odin_validate_minimal_config.py linux-6.18.39/arch/arm64/configs/odin_6.18.39_minimal.config
 
       - name: Build Image.gz, vmlinux, symbols and device trees
-        run: make -C linux-6.18.39 -j"$(nproc)" ARCH=arm64 LLVM=1 O=out-odin Image.gz dtbs vmlinux
+        run: |
+          make -C linux-6.18.39 -j"$(nproc)" ARCH=arm64 LLVM=1 O=out-odin dtbs
+          make -C linux-6.18.39 -j"$(nproc)" ARCH=arm64 LLVM=1 O=out-odin Image.gz vmlinux
 
       - name: Validate and stage artifacts
         shell: bash

@@ -53,7 +53,9 @@ if args.ramoops_diagnostic:
 \t\t\tecc-size = <16>;
 \t\t};
 
-\t\tremoved_mem: memory@d8a00000 {
+\t\t/delete-node/ memory@d8800000;
+
+\t\todin_removed_mem: memory@d8a00000 {
 \t\t\t/* Preserve the remainder of stock's 160 MiB reserved span. */
 \t\t\treg = <0x0 0xd8a00000 0x0 0x09e00000>;
 \t\t\tno-map;

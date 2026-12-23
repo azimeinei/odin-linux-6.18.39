@@ -48,7 +48,9 @@ def rounddown_power_of_two(value):
     return 1 << (value.bit_length() - 1) if value else 0
 
 removed = node_body(
-    code, r"^\s*removed_mem:\s*memory@[^\s{]+\s*\{(.*?)^\s*\};", "removed_mem"
+    code,
+    r"^\s*(?:removed_mem|odin_removed_mem):\s*memory@[^\s{]+\s*\{(.*?)^\s*\};",
+    "removed memory",
 )
 ramoops_matches = list(
     re.finditer(r"^\s*(ramoops@[^\s{]+)\s*\{(.*?)^\s*\};", code, flags=re.S | re.M)
@@ -63,7 +65,9 @@ if len(ramoops_matches) == 0:
 elif len(ramoops_matches) == 1:
     ramoops_name, ramoops_body = ramoops_matches[0].groups()
     ramoops_range = reg_range(ramoops_body, ramoops_name)
-    removed_range = reg_range(removed, "removed_mem") if removed is not None else None
+    if not re.search(r"^[ \t]*/delete-node/[ \t]+memory@d8800000[ \t]*;", code, flags=re.M):
+        errors.append("ramoops diagnostic must delete the inherited memory@d8800000 node")
+    removed_range = reg_range(removed, "removed memory") if removed is not None else None
     if 'compatible = "ramoops";' not in ramoops_body:
         errors.append("ramoops node is missing its compatible")
     if not re.search(r"^[ \t]*no-map[ \t]*;", ramoops_body, flags=re.M):
