@@ -179,7 +179,7 @@ if args.no_early_bti:
     proc_text = proc.read_text(encoding="utf-8")
     replacements = (
         ("SYM_FUNC_START(init_kernel_el)", "SYM_CODE_START(init_kernel_el)"),
-        ("SYM_FUNC_START(__primary_switch)", "SYM_CODE_START(__primary_switch)"),
+        ("SYM_FUNC_START_LOCAL(__primary_switch)", "SYM_CODE_START_LOCAL(__primary_switch)"),
     )
     for old, new in replacements:
         if head_text.count(old) != 1:
