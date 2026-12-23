@@ -159,6 +159,7 @@ class ApplyOdinBoardTests(unittest.TestCase):
     def test_stock_code0_is_opt_in(self):
         self.run_apply("--stock-code0")
         head = (self.root / "arch/arm64/kernel/head.S").read_text()
+        self.assertIn(".L_head:\n\tadd\tx13, x18, #0x16", head)
         self.assertIn("\tadd\tx13, x18, #0x16", head)
         self.assertNotIn("efi_signature_nop", head)
 

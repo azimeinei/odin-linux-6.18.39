@@ -125,6 +125,7 @@ if args.stock_code0:
     old = "\tefi_signature_nop\t\t\t// special NOP to identity as PE/COFF executable\n"
     new = (
         "\t// Odin experiment: match stock 5.4 Image code0 instruction.\n"
+        ".L_head:\n"
         "\tadd\tx13, x18, #0x16\n"
     )
     if head_text.count(old) != 1:
