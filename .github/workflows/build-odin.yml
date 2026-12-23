@@ -60,6 +60,7 @@ jobs:
           sha256sum linux-6.18.39/arch/arm64/mm/proc.S > proc.S.sha256
           sha256sum linux-6.18.39/arch/arm64/kernel/head.S > head.S.before.sha256
           sha256sum linux-6.18.39/arch/arm64/include/asm/memory.h > memory.h.sha256
+          sha256sum linux-6.18.39/arch/arm64/kernel/efi-header.S > efi-header.S.sha256
           apply_args=()
           if [[ "${ODIN_VENUS_LAYOUT:-false}" == "true" ]]; then
             apply_args+=(--odin-text-offset 0x80000 --odin-segment-align-4k)
@@ -75,8 +76,11 @@ jobs:
           if [[ "${ODIN_VENUS_LAYOUT:-false}" == "true" ]]; then
             grep -Fq $'#define SEGMENT_ALIGN\t\tSZ_4K' \
               linux-6.18.39/arch/arm64/include/asm/memory.h
+            grep -Fq $'\t.short\t0\t\t\t\t// DllCharacteristics (stock Odin/Venus)' \
+              linux-6.18.39/arch/arm64/kernel/efi-header.S
           else
             sha256sum --check memory.h.sha256
+            sha256sum --check efi-header.S.sha256
           fi
 
       - name: Static audits and configuration
@@ -148,6 +152,8 @@ jobs:
           cp proc.S.sha256 artifact/source-proc.S.sha256
           cp memory.h.sha256 artifact/source-memory-before.sha256
           sha256sum linux-6.18.39/arch/arm64/include/asm/memory.h > artifact/source-memory-after.sha256
+          cp efi-header.S.sha256 artifact/source-efi-header-before.sha256
+          sha256sum linux-6.18.39/arch/arm64/kernel/efi-header.S > artifact/source-efi-header-after.sha256
           cp head.S.before.sha256 artifact/source-head.S.before.sha256
           cp head.S.sha256 artifact/source-head.S.sha256
           cat linux-6.18.39/out-odin/include/config/kernel.release > artifact/kernel.release

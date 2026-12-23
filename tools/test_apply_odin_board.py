@@ -30,6 +30,10 @@ class ApplyOdinBoardTests(unittest.TestCase):
             "#define SEGMENT_ALIGN\t\tSZ_64K\n",
             encoding="utf-8",
         )
+        (self.root / "arch/arm64/kernel/efi-header.S").write_text(
+            "\t.short\tIMAGE_DLLCHARACTERISTICS_NX_COMPAT\t// DllCharacteristics\n",
+            encoding="utf-8",
+        )
         (self.root / "arch/arm64/boot/dts/qcom/Makefile").write_text(
             "dtb-$(CONFIG_ARCH_QCOM)\t+= sm8350-xiaomi-odin.dtb\n",
             encoding="utf-8",
@@ -67,6 +71,8 @@ class ApplyOdinBoardTests(unittest.TestCase):
         self.run_apply("--odin-segment-align-4k")
         memory = (self.root / "arch/arm64/include/asm/memory.h").read_text()
         self.assertIn("#define SEGMENT_ALIGN\t\tSZ_4K", memory)
+        efi = (self.root / "arch/arm64/kernel/efi-header.S").read_text()
+        self.assertIn("\t.short\t0\t\t\t\t// DllCharacteristics", efi)
 
     def test_missing_entry_fails_closed(self):
         (self.root / "arch/arm64/kernel/head.S").write_text(

@@ -96,6 +96,15 @@ if args.odin_segment_align_4k:
     memory.write_text(memory_text.replace(old, new, 1), encoding="utf-8", newline="\n")
     print(f"set ARM64 PE segment alignment to 4 KiB in {memory}")
 
+    efi_header = root / "arch/arm64/kernel/efi-header.S"
+    efi_text = efi_header.read_text(encoding="utf-8")
+    old = "\t.short\tIMAGE_DLLCHARACTERISTICS_NX_COMPAT\t// DllCharacteristics\n"
+    new = "\t.short\t0\t\t\t\t// DllCharacteristics (stock Odin/Venus)\n"
+    if efi_text.count(old) != 1:
+        raise SystemExit("cannot uniquely locate EFI PE DllCharacteristics field")
+    efi_header.write_text(efi_text.replace(old, new, 1), encoding="utf-8", newline="\n")
+    print(f"cleared EFI PE NX_COMPAT for stock Odin/Venus in {efi_header}")
+
 if args.mask_early_debug:
     head = root / "arch/arm64/kernel/head.S"
     head_text = head.read_text(encoding="utf-8")
