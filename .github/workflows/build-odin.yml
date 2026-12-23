@@ -97,7 +97,9 @@ jobs:
             apply_args+=(--no-early-bti)
           fi
           python3 tools/apply_odin_board.py linux-6.18.39 "${apply_args[@]}"
-          sha256sum --check proc.S.sha256
+          if [[ "${ODIN_NO_EARLY_BTI:-false}" != "true" ]]; then
+            sha256sum --check proc.S.sha256
+          fi
           sha256sum linux-6.18.39/arch/arm64/kernel/head.S > head.S.sha256
 
       - name: Static audits and configuration
