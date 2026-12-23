@@ -13,6 +13,11 @@ on:
         type: boolean
         required: false
         default: false
+      odin_venus_layout:
+        description: "Opt-in: raw Image, 0x80000 offset and 4 KiB PE geometry matching stock/Venus"
+        type: boolean
+        required: false
+        default: false
   push:
     branches:
       - main
@@ -49,12 +54,16 @@ jobs:
         env:
           ODIN_TEXT_OFFSET_80000: ${{ inputs.odin_text_offset_80000 }}
           ODIN_MASK_EARLY_DEBUG: ${{ inputs.odin_mask_early_debug }}
+          ODIN_VENUS_LAYOUT: ${{ inputs.odin_venus_layout }}
         run: |
           set -euo pipefail
           sha256sum linux-6.18.39/arch/arm64/mm/proc.S > proc.S.sha256
           sha256sum linux-6.18.39/arch/arm64/kernel/head.S > head.S.before.sha256
+          sha256sum linux-6.18.39/arch/arm64/include/asm/memory.h > memory.h.sha256
           apply_args=()
-          if [[ "${ODIN_TEXT_OFFSET_80000:-false}" == "true" ]]; then
+          if [[ "${ODIN_VENUS_LAYOUT:-false}" == "true" ]]; then
+            apply_args+=(--odin-text-offset 0x80000 --odin-segment-align-4k)
+          elif [[ "${ODIN_TEXT_OFFSET_80000:-false}" == "true" ]]; then
             apply_args+=(--odin-text-offset 0x80000)
           fi
           if [[ "${ODIN_MASK_EARLY_DEBUG:-false}" == "true" ]]; then
@@ -63,6 +72,12 @@ jobs:
           python3 tools/apply_odin_board.py linux-6.18.39 "${apply_args[@]}"
           sha256sum --check proc.S.sha256
           sha256sum linux-6.18.39/arch/arm64/kernel/head.S > head.S.sha256
+          if [[ "${ODIN_VENUS_LAYOUT:-false}" == "true" ]]; then
+            grep -Fq $'#define SEGMENT_ALIGN\t\tSZ_4K' \
+              linux-6.18.39/arch/arm64/include/asm/memory.h
+          else
+            sha256sum --check memory.h.sha256
+          fi
 
       - name: Static audits and configuration
         shell: bash
@@ -84,6 +99,7 @@ jobs:
         env:
           ODIN_TEXT_OFFSET_80000: ${{ inputs.odin_text_offset_80000 }}
           ODIN_MASK_EARLY_DEBUG: ${{ inputs.odin_mask_early_debug }}
+          ODIN_VENUS_LAYOUT: ${{ inputs.odin_venus_layout }}
         run: |
           set -euo pipefail
           image=linux-6.18.39/out-odin/arch/arm64/boot/Image.gz
@@ -94,12 +110,28 @@ jobs:
           test -s "$dtb"
           mkdir -p artifact
           expected_text_offset=0
-          if [[ "${ODIN_TEXT_OFFSET_80000:-false}" == "true" ]]; then
+          if [[ "${ODIN_VENUS_LAYOUT:-false}" == "true" || \
+                "${ODIN_TEXT_OFFSET_80000:-false}" == "true" ]]; then
             expected_text_offset=0x80000
           fi
+          validate_args=(--expected-text-offset "$expected_text_offset")
+          if [[ "${ODIN_VENUS_LAYOUT:-false}" == "true" ]]; then
+            validate_args+=(
+              --expected-pe-section-alignment 0x1000
+              --expected-pe-size-of-headers 0x1000
+              --expected-pe-dll-characteristics 0
+            )
+            test "$(xxd -p -l2 "$raw_image")" = "4d5a"
+          fi
           python3 tools/odin_validate_arm64_image.py "$raw_image" \
-            --expected-text-offset "$expected_text_offset" | tee artifact/image_header.txt
+            "${validate_args[@]}" | tee artifact/image_header.txt
           cp "$image" artifact/Image.gz
+          if [[ "${ODIN_VENUS_LAYOUT:-false}" == "true" ]]; then
+            cp "$raw_image" artifact/Image
+            printf '%s\n' raw > artifact/kernel_payload_format
+          else
+            printf '%s\n' gzip > artifact/kernel_payload_format
+          fi
           cp "$dtb" artifact/sm8350-xiaomi-odin.dtb
           cp linux-6.18.39/out-odin/vmlinux artifact/vmlinux
           test -s linux-6.18.39/out-odin/System.map
@@ -114,6 +146,8 @@ jobs:
           fi
           cp linux-6.18.39/out-odin/.config artifact/kernel.config
           cp proc.S.sha256 artifact/source-proc.S.sha256
+          cp memory.h.sha256 artifact/source-memory-before.sha256
+          sha256sum linux-6.18.39/arch/arm64/include/asm/memory.h > artifact/source-memory-after.sha256
           cp head.S.before.sha256 artifact/source-head.S.before.sha256
           cp head.S.sha256 artifact/source-head.S.sha256
           cat linux-6.18.39/out-odin/include/config/kernel.release > artifact/kernel.release
@@ -122,6 +156,6 @@ jobs:
       - name: Upload mainline build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ github.event_name == 'workflow_dispatch' && (inputs.odin_text_offset_80000 || inputs.odin_mask_early_debug) && 'odin-linux-6.18.39-experimental' || 'odin-linux-6.18.39-mainline' }}
+          name: ${{ github.event_name == 'workflow_dispatch' && inputs.odin_venus_layout && 'odin-linux-6.18.39-venus-layout' || github.event_name == 'workflow_dispatch' && (inputs.odin_text_offset_80000 || inputs.odin_mask_early_debug) && 'odin-linux-6.18.39-experimental' || 'odin-linux-6.18.39-mainline' }}
           path: artifact/*
           retention-days: 14

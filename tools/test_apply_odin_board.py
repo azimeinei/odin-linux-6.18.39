@@ -16,6 +16,7 @@ class ApplyOdinBoardTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name) / "linux"
         (self.root / "arch/arm64/kernel").mkdir(parents=True)
+        (self.root / "arch/arm64/include/asm").mkdir(parents=True)
         (self.root / "arch/arm64/boot/dts/qcom").mkdir(parents=True)
         (self.root / "arch/arm64/configs").mkdir(parents=True)
         (self.root / "tools").mkdir()
@@ -23,6 +24,10 @@ class ApplyOdinBoardTests(unittest.TestCase):
         (self.root / "arch/arm64/kernel/head.S").write_text(
             "before\n" + PRIMARY_ENTRY + "\tret\n"
             "\t.quad\t0\t\t\t\t// Image load offset from start of RAM, little-endian\n",
+            encoding="utf-8",
+        )
+        (self.root / "arch/arm64/include/asm/memory.h").write_text(
+            "#define SEGMENT_ALIGN\t\tSZ_64K\n",
             encoding="utf-8",
         )
         (self.root / "arch/arm64/boot/dts/qcom/Makefile").write_text(
@@ -57,6 +62,11 @@ class ApplyOdinBoardTests(unittest.TestCase):
         head = (self.root / "arch/arm64/kernel/head.S").read_text()
         self.assertIn("msr\tdaifset, #8", head)
         self.assertIn("\t.quad\t0x80000\t\t\t\t// Image load offset", head)
+
+    def test_venus_layout_is_opt_in(self):
+        self.run_apply("--odin-segment-align-4k")
+        memory = (self.root / "arch/arm64/include/asm/memory.h").read_text()
+        self.assertIn("#define SEGMENT_ALIGN\t\tSZ_4K", memory)
 
     def test_missing_entry_fails_closed(self):
         (self.root / "arch/arm64/kernel/head.S").write_text(

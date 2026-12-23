@@ -17,6 +17,11 @@ parser.add_argument(
     help="experimental ARM64 Image offset matching the observed stock load address; not a proven fix",
 )
 parser.add_argument(
+    "--odin-segment-align-4k",
+    action="store_true",
+    help="experimental PE layout matching stock Odin/Venus raw Images",
+)
+parser.add_argument(
     "--mask-early-debug",
     action="store_true",
     help="mask PSTATE.D at primary_entry as an opt-in ABL handoff experiment",
@@ -80,6 +85,16 @@ if args.odin_text_offset is not None:
         raise SystemExit("cannot uniquely locate ARM64 Image text_offset field")
     head.write_text(head_text.replace(old, new, 1), encoding="utf-8", newline="\n")
     print(f"set ARM64 Image text_offset to {args.odin_text_offset:#x} in {head}")
+
+if args.odin_segment_align_4k:
+    memory = root / "arch/arm64/include/asm/memory.h"
+    memory_text = memory.read_text(encoding="utf-8")
+    old = "#define SEGMENT_ALIGN\t\tSZ_64K\n"
+    new = "#define SEGMENT_ALIGN\t\tSZ_4K\n"
+    if memory_text.count(old) != 1:
+        raise SystemExit("cannot uniquely locate ARM64 SEGMENT_ALIGN definition")
+    memory.write_text(memory_text.replace(old, new, 1), encoding="utf-8", newline="\n")
+    print(f"set ARM64 PE segment alignment to 4 KiB in {memory}")
 
 if args.mask_early_debug:
     head = root / "arch/arm64/kernel/head.S"
