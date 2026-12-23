@@ -22,6 +22,11 @@ parser.add_argument(
     help="mask PSTATE.D at primary_entry as an opt-in ABL handoff experiment",
 )
 parser.add_argument(
+    "--stock-code0",
+    action="store_true",
+    help="use stock Odin's add x13, x18, #0x16 Image code0 instruction",
+)
+parser.add_argument(
     "--ramoops-diagnostic",
     action="store_true",
     help="reserve 2 MiB inside Odin's existing bootloader-reserved region for pstore",
@@ -113,6 +118,19 @@ if args.odin_text_offset is not None:
         raise SystemExit("cannot uniquely locate ARM64 Image text_offset field")
     head.write_text(head_text.replace(old, new, 1), encoding="utf-8", newline="\n")
     print(f"set ARM64 Image text_offset to {args.odin_text_offset:#x} in {head}")
+
+if args.stock_code0:
+    head = root / "arch/arm64/kernel/head.S"
+    head_text = head.read_text(encoding="utf-8")
+    old = "\tefi_signature_nop\t\t\t// special NOP to identity as PE/COFF executable\n"
+    new = (
+        "\t// Odin experiment: match stock 5.4 Image code0 instruction.\n"
+        "\tadd\tx13, x18, #0x16\n"
+    )
+    if head_text.count(old) != 1:
+        raise SystemExit("cannot uniquely locate EFI Image code0 instruction")
+    head.write_text(head_text.replace(old, new, 1), encoding="utf-8", newline="\n")
+    print(f"matched stock Image code0 instruction in {head}")
 
 if args.mask_early_debug:
     head = root / "arch/arm64/kernel/head.S"

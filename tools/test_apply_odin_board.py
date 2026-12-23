@@ -21,7 +21,10 @@ class ApplyOdinBoardTests(unittest.TestCase):
         (self.root / "tools").mkdir()
         (self.root / "Makefile").write_text("VERSION = 6\n", encoding="utf-8")
         (self.root / "arch/arm64/kernel/head.S").write_text(
-            "before\n" + PRIMARY_ENTRY + "\tret\n"
+            "before\n"
+            "\tefi_signature_nop\t\t\t// special NOP to identity as PE/COFF executable\n"
+            + PRIMARY_ENTRY
+            + "\tret\n"
             "\t.quad\t0\t\t\t\t// Image load offset from start of RAM, little-endian\n",
             encoding="utf-8",
         )
@@ -152,6 +155,12 @@ class ApplyOdinBoardTests(unittest.TestCase):
         head = (self.root / "arch/arm64/kernel/head.S").read_text()
         self.assertIn("msr\tdaifset, #8", head)
         self.assertIn("\t.quad\t0x80000\t\t\t\t// Image load offset", head)
+
+    def test_stock_code0_is_opt_in(self):
+        self.run_apply("--stock-code0")
+        head = (self.root / "arch/arm64/kernel/head.S").read_text()
+        self.assertIn("\tadd\tx13, x18, #0x16", head)
+        self.assertNotIn("efi_signature_nop", head)
 
     def test_missing_entry_fails_closed(self):
         (self.root / "arch/arm64/kernel/head.S").write_text(
