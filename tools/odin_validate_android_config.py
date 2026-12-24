@@ -22,6 +22,7 @@ REQUIRED_Y = (
     "DM_VERITY",
     "DM_VERITY_FEC",
     "EXT4_FS",
+    "EROFS_FS",
     "F2FS_FS",
     "FS_ENCRYPTION",
     "FS_ENCRYPTION_ALGS",
