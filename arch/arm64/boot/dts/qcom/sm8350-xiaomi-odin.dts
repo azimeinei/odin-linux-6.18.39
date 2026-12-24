@@ -54,7 +54,8 @@
 	 * still needs independent boot evidence.
 	 */
 	qcom,msm-id = <0x19f 0x20001 0x1c8 0x20001 0x1f5 0x20001>;
-	qcom,board-id = <0x10008 0x0>;
+	/* Match the stock Odin base-DTB selector; overlays carry board-specific IDs. */
+	qcom,board-id = <0x0 0x0>;
 
 	aliases {
 		serial0 = &uart2;
