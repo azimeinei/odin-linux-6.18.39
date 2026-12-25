@@ -1,0 +1,129 @@
+name: Build Odin Linux 6.18.65
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout Odin board port
+        uses: actions/checkout@v4
+        with:
+          path: odin-port
+
+      - name: Checkout pinned SM8350 6.18.65 reference
+        uses: actions/checkout@v4
+        with:
+          repository: hushangda/android_kernel_xiaomi_sm8350_venus
+          ref: bdeed1975c388b571e0ce77e8e0a08ebdaf79091
+          path: linux-6.18.65
+          fetch-depth: 1
+
+      - name: Install host build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison cpio device-tree-compiler dwarves flex \
+            kmod libdw-dev libelf-dev libssl-dev python3
+
+      - name: Install Android NDK r29
+        uses: android-actions/setup-android@v4
+
+      - name: Install pinned Android NDK package
+        run: |
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager --install "ndk;29.0.14206865"
+          echo "$ANDROID_HOME/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64/bin" \
+            >> "$GITHUB_PATH"
+
+      - name: Verify source and install Odin DT
+        working-directory: odin-port
+        env:
+          KERNEL_SOURCE: ../linux-6.18.65
+        run: |
+          set -euo pipefail
+          test "$(git -C "$KERNEL_SOURCE" rev-parse HEAD)" = \
+            "bdeed1975c388b571e0ce77e8e0a08ebdaf79091"
+          test "$(make -s -C "$KERNEL_SOURCE" kernelversion)" = "6.18.65"
+          clang --version | grep -F "clang version 21.0.0"
+          python3 tools/apply_odin_board.py "$KERNEL_SOURCE" --keep-source-config
+
+      - name: Configure and validate Odin
+        working-directory: odin-port
+        env:
+          KERNEL_SOURCE: ../linux-6.18.65
+          OUT_DIR: ${{ runner.temp }}/out-odin-6.18.65
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT_DIR"
+          cp "$KERNEL_SOURCE/configs/venus_6.18.65_verified.config" "$OUT_DIR/.config"
+          "$KERNEL_SOURCE/scripts/config" --file "$OUT_DIR/.config" \
+            --enable ARCH_QCOM \
+            --enable ARCH_LAHAINA \
+            --enable MSM_GENI_SE \
+            --enable SERIAL_MSM_GENI \
+            --enable ARM64_4K_PAGES \
+            --enable ARM64_VA_BITS_39 \
+            --enable ARM64_PA_BITS_48 \
+            --disable TOUCHSCREEN_ST_FTS_V521_SPI_K2 \
+            --disable KSU \
+            --set-str LOCALVERSION "" \
+            --disable LOCALVERSION_AUTO
+          make -C "$KERNEL_SOURCE" O="$OUT_DIR" ARCH=arm64 LLVM=1 LLVM_IAS=1 \
+            olddefconfig
+          python3 tools/odin_validate_65_config.py "$OUT_DIR/.config"
+          test "$(cat "$OUT_DIR/include/config/kernel.release")" = "6.18.65"
+
+      - name: Build Image, DTB, modules and symbols
+        working-directory: odin-port
+        env:
+          KERNEL_SOURCE: ../linux-6.18.65
+          OUT_DIR: ${{ runner.temp }}/out-odin-6.18.65
+        run: |
+          set -euo pipefail
+          make -C "$KERNEL_SOURCE" O="$OUT_DIR" ARCH=arm64 LLVM=1 LLVM_IAS=1 \
+            KBUILD_MODPOST_WARN= -j"$(nproc)" \
+            Image.gz dtbs vmlinux modules
+          make -C "$KERNEL_SOURCE" O="$OUT_DIR" ARCH=arm64 LLVM=1 LLVM_IAS=1 \
+            KBUILD_MODPOST_WARN= \
+            INSTALL_MOD_PATH="$OUT_DIR/modules-root" modules_install
+          test -s "$OUT_DIR/arch/arm64/boot/Image"
+          test -s "$OUT_DIR/arch/arm64/boot/Image.gz"
+          test -s "$OUT_DIR/arch/arm64/boot/dts/qcom/sm8350-xiaomi-odin.dtb"
+          test -s "$OUT_DIR/System.map"
+          test -d "$OUT_DIR/modules-root/lib/modules/6.18.65"
+          test -s "$OUT_DIR/modules-root/lib/modules/6.18.65/modules.dep"
+          test "$(cat "$OUT_DIR/include/config/kernel.release")" = "6.18.65"
+
+      - name: Stage build evidence
+        working-directory: odin-port
+        env:
+          OUT_DIR: ${{ runner.temp }}/out-odin-6.18.65
+        run: |
+          set -euo pipefail
+          mkdir -p artifact
+          cp "$OUT_DIR/arch/arm64/boot/Image.gz" artifact/Image.gz
+          cp "$OUT_DIR/arch/arm64/boot/dts/qcom/sm8350-xiaomi-odin.dtb" \
+            artifact/sm8350-xiaomi-odin.dtb
+          cp "$OUT_DIR/vmlinux" "$OUT_DIR/System.map" "$OUT_DIR/.config" artifact/
+          tar -C "$OUT_DIR/modules-root" -czf artifact/modules.tar.gz lib/modules
+          cp "$OUT_DIR/include/config/kernel.release" artifact/kernel.release
+          printf '%s\n' "bdeed1975c388b571e0ce77e8e0a08ebdaf79091" > artifact/source-commit.txt
+          python3 tools/odin_validate_arm64_image.py \
+            "$OUT_DIR/arch/arm64/boot/Image" --expected-text-offset 0 \
+            | tee artifact/image-header.txt
+          llvm-nm -n "$OUT_DIR/vmlinux" \
+            | grep -E ' (primary_entry|record_mmu_state|preserve_boot_args|init_kernel_el|__cpu_setup|__primary_switch)$' \
+            > artifact/early-symbols.txt
+          sha256sum artifact/* > artifact/SHA256SUMS
+
+      - name: Upload Odin 6.18.65 build evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: odin-linux-6.18.65
+          path: odin-port/artifact/*
+          retention-days: 14

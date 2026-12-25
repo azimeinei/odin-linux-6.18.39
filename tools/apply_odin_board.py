@@ -5,6 +5,11 @@ from pathlib import Path
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("linux_source_root", type=Path)
 parser.add_argument(
+    "--keep-source-config",
+    action="store_true",
+    help="keep the Linux source tree's existing configuration",
+)
+parser.add_argument(
     "--defer-early-sysregs",
     action="store_true",
     help="apply the experimental CPACR_EL1/MDSCR_EL1 deferral in __cpu_setup()",
@@ -32,9 +37,10 @@ source = repo / rel / "sm8350-xiaomi-odin.dts"
 target = root / rel / source.name
 target.parent.mkdir(parents=True, exist_ok=True)
 target.write_bytes(source.read_bytes())
-config_src = repo / "arch/arm64/configs/odin_6.18.39_minimal.config"
-config_dst = root / "arch/arm64/configs/odin_6.18.39_minimal.config"
-config_dst.write_bytes(config_src.read_bytes())
+if not args.keep_source_config:
+    config_src = repo / "arch/arm64/configs/odin_6.18.39_minimal.config"
+    config_dst = root / "arch/arm64/configs/odin_6.18.39_minimal.config"
+    config_dst.write_bytes(config_src.read_bytes())
 tools_dst = root / "tools"
 for helper in repo.glob("tools/odin_*.py"):
     (tools_dst / helper.name).write_bytes(helper.read_bytes())
@@ -47,7 +53,10 @@ if entry not in text:
         raise SystemExit("cannot locate SM8350 DTB insertion anchor")
     text = text.replace(anchor, anchor + "\n" + entry, 1)
     mk.write_text(text, encoding="utf-8", newline="\n")
-print(f"installed {target}, {config_dst}, and Odin config/audit helpers")
+if args.keep_source_config:
+    print(f"installed {target}; kept source configuration and copied Odin audit helpers")
+else:
+    print(f"installed {target}, {config_dst}, and Odin config/audit helpers")
 
 if args.defer_early_sysregs:
     proc = root / "arch/arm64/mm/proc.S"

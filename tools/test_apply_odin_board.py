@@ -45,6 +45,12 @@ class ApplyOdinBoardTests(unittest.TestCase):
         self.assertIn("\t.quad\t0\t\t\t\t// Image load offset", head)
         self.assertNotIn("daifset", head)
 
+    def test_keep_source_config_does_not_replace_it(self):
+        config = self.root / "arch/arm64/configs/odin_6.18.39_minimal.config"
+        config.write_text("source config\n", encoding="utf-8")
+        self.run_apply("--keep-source-config")
+        self.assertEqual(config.read_text(encoding="utf-8"), "source config\n")
+
     def test_debug_mask_is_opt_in_and_precedes_first_call(self):
         self.run_apply("--mask-early-debug")
         head = (self.root / "arch/arm64/kernel/head.S").read_text()
