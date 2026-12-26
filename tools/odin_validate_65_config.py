@@ -1,4 +1,4 @@
-"""Validate Odin's Android and secure UFS requirements on the Linux 6.18.65 base."""
+"""Validate Odin's Android, secure UFS, and SukiSU LKM requirements."""
 from pathlib import Path
 import sys
 
@@ -25,6 +25,7 @@ REQUIRED_Y = (
     "FS_ENCRYPTION_INLINE_CRYPT",
     "FS_VERITY",
     "FS_VERITY_BUILTIN_SIGNATURES",
+    "KSU_MANUAL_SU",
     "MODULES",
     "MSM_GENI_SE",
     "MSM_HSUSB_PHY",
@@ -64,9 +65,12 @@ REQUIRED_VALUES = {
 REQUIRED_N = (
     "DEBUG_INFO_BTF",
     "DEBUG_INFO_BTF_MODULES",
-    "KSU",
     "QTI_BATTERY_CHARGER_VENUS",
     "TOUCHSCREEN_ST_FTS_V521_SPI_K2",
+)
+
+REQUIRED_M = (
+    "KSU",
 )
 
 
@@ -104,11 +108,16 @@ def main() -> int:
         for name in REQUIRED_N
         if values.get(name, "n") != "n"
     )
-    print(f"checked {len(REQUIRED_Y)} built-in Odin/Android options in {path}")
+    failures.extend(
+        f"CONFIG_{name}={values.get(name, '<absent>')} (expected m)"
+        for name in REQUIRED_M
+        if values.get(name) != "m"
+    )
+    print(f"checked Odin/Android options in {path}")
     if failures:
         print("\n".join(failures))
         return 1
-    print("Odin UFS HWKM, Android first-stage, USB and GENI options are enabled")
+    print("Odin UFS HWKM, Android, USB, GENI, and SukiSU LKM options are enabled")
     return 0
 
 

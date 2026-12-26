@@ -29,7 +29,11 @@ jobs:
 
       - name: Test Odin port tooling
         working-directory: odin-port
-        run: python3 -m unittest tools.test_apply_odin_board tools.test_odin_65_compat
+        run: |
+          python3 -m unittest \
+            tools.test_apply_odin_board \
+            tools.test_odin_65_compat \
+            tools.test_odin_65_config
 
       - name: Install host build dependencies
         run: |
@@ -81,7 +85,8 @@ jobs:
             --enable QTI_BATTERY_CHARGER_ODIN \
             --disable QTI_BATTERY_CHARGER_VENUS \
             --disable TOUCHSCREEN_ST_FTS_V521_SPI_K2 \
-            --disable KSU \
+            --module KSU \
+            --enable KSU_MANUAL_SU \
             --disable DEBUG_INFO_BTF \
             --disable DEBUG_INFO_BTF_MODULES \
             --set-str LOCALVERSION "" \
@@ -90,6 +95,8 @@ jobs:
             LOCALVERSION= \
             olddefconfig
           python3 tools/odin_validate_65_config.py "$OUT_DIR/.config"
+          grep -Fx "CONFIG_KSU=m" "$OUT_DIR/.config"
+          grep -Fx "CONFIG_KSU_MANUAL_SU=y" "$OUT_DIR/.config"
           make -C "$KERNEL_SOURCE" O="$OUT_DIR" ARCH=arm64 LLVM=1 \
             LLVM_IAS=1 LOCALVERSION= prepare
           test -s "$OUT_DIR/include/config/kernel.release"
@@ -117,6 +124,11 @@ jobs:
           test -d "$OUT_DIR/modules-root/lib/modules/6.18.65"
           test -s "$OUT_DIR/modules-root/lib/modules/6.18.65/modules.dep"
           test "$(cat "$OUT_DIR/include/config/kernel.release")" = "6.18.65"
+          ksu_module="$(find "$OUT_DIR" -type f -name kernelsu.ko -print -quit)"
+          test -n "$ksu_module"
+          vermagic="$(modinfo -F vermagic "$ksu_module")"
+          test "${vermagic%% *}" = "6.18.65"
+          printf 'kernelsu.ko vermagic=%s\n' "$vermagic"
 
       - name: Stage build evidence
         working-directory: odin-port
@@ -130,6 +142,9 @@ jobs:
             artifact/sm8350-xiaomi-odin.dtb
           cp "$OUT_DIR/vmlinux" "$OUT_DIR/System.map" "$OUT_DIR/.config" artifact/
           tar -C "$OUT_DIR/modules-root" -czf artifact/modules.tar.gz lib/modules
+          ksu_module="$(find "$OUT_DIR" -type f -name kernelsu.ko -print -quit)"
+          cp "$ksu_module" artifact/kernelsu.ko
+          modinfo -F vermagic artifact/kernelsu.ko > artifact/kernelsu.vermagic.txt
           cp "$OUT_DIR/include/config/kernel.release" artifact/kernel.release
           printf '%s\n' "bdeed1975c388b571e0ce77e8e0a08ebdaf79091" > artifact/source-commit.txt
           python3 tools/odin_validate_arm64_image.py \
