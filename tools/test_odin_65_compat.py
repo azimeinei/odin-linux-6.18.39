@@ -81,6 +81,13 @@ def charger_source_fixture():
         '\t\tpr_debug("Driver initialization failed: Dropping glink callback message: state %d\\n",\n'
         "\t\t\t bcdev->state);\n"
         'pr_err("batt_thermal temp:%d ,delta:%ld blank_state=%d\\n", temp, delta);\n'
+        "static ssize_t slave_authentic_store(const char *buf, size_t count)\n"
+        "{\n"
+        "\tchar kbuf[2 * BATTERY_DIGEST_LEN + 1] = {};\n"
+        "\tstrlcpy(kbuf, buf, 2 * BATTERY_DIGEST_LEN + 1);\n"
+        '\tpr_err("buf:%s, count:%d\\n", buf, count);\n'
+        "\treturn count;\n"
+        "}\n"
         "static int power_supply_read_temp(struct thermal_zone_device *tzd)\n"
         "{\n"
         "\tstruct power_supply *psy;\n"
@@ -251,6 +258,25 @@ class ApplyOdin65CompatTests(unittest.TestCase):
         self.assertIn("static CLASS_ATTR_RW(chg_full_design_override);", source)
         self.assertIn("&class_attr_chg_full_design_override.attr,", source)
         self.assertIn("strstr(pst->model, \"6100\")", source)
+        self.assertIn("strscpy(kbuf, buf, sizeof(kbuf));", source)
+        self.assertNotIn("strlcpy(", source)
+        self.assertIn('pr_err("buf:%s, count:%zu\\n", buf, count);', source)
+        self.assertNotIn("count:%d", source)
+        for name, prop in (
+            ("bq2597x_chip_ok", "XM_PROP_BQ2597X_CHIP_OK"),
+            ("bq2597x_slave_chip_ok", "XM_PROP_BQ2597X_SLAVE_CHIP_OK"),
+            ("bq2597x_bus_current", "XM_PROP_BQ2597X_BUS_CURRENT"),
+            ("bq2597x_slave_bus_current", "XM_PROP_BQ2597X_SLAVE_BUS_CURRENT"),
+        ):
+            self.assertIn(
+                f'return scnprintf(buf, PAGE_SIZE, "%u\\n", pst->prop[{prop}]);',
+                source,
+            )
+            self.assertIn(f"static CLASS_ATTR_RO({name});", source)
+        self.assertNotRegex(
+            source,
+            r'scnprintf\(buf, PAGE_SIZE, "[^"\n]*\n[^"]*"\s*,',
+        )
         self.assertLess(
             source.index("XM_PROP_BQ2597X_BATTERY_VOLTAGE"),
             source.index("XM_PROP_BT_TRANSFER_START"),

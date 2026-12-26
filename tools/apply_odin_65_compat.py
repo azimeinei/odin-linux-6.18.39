@@ -65,7 +65,7 @@ def replace_regex_once_idempotent(
 ) -> str:
     count = len(pattern.findall(text))
     if count == 1:
-        return pattern.sub(replacement, text, count=1)
+        return pattern.sub(lambda _: replacement, text, count=1)
     if count == 0 and marker in text:
         return text
     raise SystemExit(f"cannot uniquely locate {label}: matches={count}")
@@ -213,6 +213,19 @@ def port_odin_stock_abi(text: str) -> str:
             "#include <linux/string.h>\n#include <linux/debugfs.h>",
             "string header insertion point",
         )
+
+    text = replace_once_idempotent(
+        text,
+        "strlcpy(kbuf, buf, 2 * BATTERY_DIGEST_LEN + 1);",
+        "strscpy(kbuf, buf, sizeof(kbuf));",
+        "removed strlcpy digest copy",
+    )
+    text = replace_once_idempotent(
+        text,
+        "count:%d",
+        "count:%zu",
+        "size_t count format",
+    )
 
     text = replace_once_idempotent(
         text,
