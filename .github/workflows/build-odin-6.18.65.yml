@@ -77,10 +77,11 @@ jobs:
             --set-str LOCALVERSION "" \
             --disable LOCALVERSION_AUTO
           make -C "$KERNEL_SOURCE" O="$OUT_DIR" ARCH=arm64 LLVM=1 LLVM_IAS=1 \
+            LOCALVERSION= \
             olddefconfig
           python3 tools/odin_validate_65_config.py "$OUT_DIR/.config"
           make -C "$KERNEL_SOURCE" O="$OUT_DIR" ARCH=arm64 LLVM=1 \
-            LLVM_IAS=1 prepare
+            LLVM_IAS=1 LOCALVERSION= prepare
           test -s "$OUT_DIR/include/config/kernel.release"
           release="$(cat "$OUT_DIR/include/config/kernel.release")"
           printf 'kernel.release=%s\n' "$release"
@@ -94,10 +95,10 @@ jobs:
         run: |
           set -euo pipefail
           make -C "$KERNEL_SOURCE" O="$OUT_DIR" ARCH=arm64 LLVM=1 LLVM_IAS=1 \
-            KBUILD_MODPOST_WARN= -j"$(nproc)" \
+            LOCALVERSION= KBUILD_MODPOST_WARN= -j"$(nproc)" \
             Image.gz dtbs vmlinux modules
           make -C "$KERNEL_SOURCE" O="$OUT_DIR" ARCH=arm64 LLVM=1 LLVM_IAS=1 \
-            KBUILD_MODPOST_WARN= \
+            LOCALVERSION= KBUILD_MODPOST_WARN= \
             INSTALL_MOD_PATH="$OUT_DIR/modules-root" modules_install
           test -s "$OUT_DIR/arch/arm64/boot/Image"
           test -s "$OUT_DIR/arch/arm64/boot/Image.gz"
