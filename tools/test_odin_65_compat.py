@@ -199,6 +199,14 @@ class ApplyOdin65CompatTests(unittest.TestCase):
             "endif\n",
             encoding="utf-8",
         )
+        display_notifier = self.root / "techpack/display/msm/mi_disp"
+        display_notifier.mkdir(parents=True)
+        (display_notifier / "mi_disp_notifier.c").write_text(
+            "int mi_disp_register_client(struct notifier_block *nb) { return 0; }\n"
+            "int mi_disp_unregister_client(struct notifier_block *nb) { return 0; }\n"
+            "int mi_disp_notifier_call_chain(unsigned long val, void *v) { return 0; }\n",
+            encoding="utf-8",
+        )
 
     def apply_compat(self, check=True):
         return subprocess.run(
@@ -221,13 +229,9 @@ class ApplyOdin65CompatTests(unittest.TestCase):
             "qti_battery_charger_odin.o",
             makefile,
         )
-        self.assertIn(
-            "obj-$(CONFIG_QTI_BATTERY_CHARGER_ODIN) += "
-            "mi_disp_notifier_compat.o",
-            makefile,
-        )
-        self.assertTrue(
-            (self.root / "drivers/power/supply/mi_disp_notifier_compat.c").is_file()
+        self.assertNotIn("mi_disp_notifier_compat.o", makefile)
+        self.assertFalse(
+            (self.root / "drivers/power/supply/mi_disp_notifier_compat.c").exists()
         )
         self.assertIn("static int StringToHex(", source)
         self.assertEqual(source.count("size:%zu"), 3)
@@ -334,14 +338,33 @@ class ApplyOdin65CompatTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("missing expected Odin 6.18.65 source file", result.stderr)
 
-    def test_notifier_template_is_required(self):
-        template = REPO / "drivers" / "power" / "supply" / "mi_disp_notifier_compat.c"
-        before = template.read_bytes()
-        template.unlink()
-        self.addCleanup(lambda: template.write_bytes(before))
+    def test_missing_real_display_notifier_fails_closed(self):
+        display_notifier = (
+            self.root / "techpack/display/msm/mi_disp/mi_disp_notifier.c"
+        )
+        before = display_notifier.read_bytes()
+        display_notifier.unlink()
+        self.addCleanup(lambda: display_notifier.write_bytes(before))
         result = self.apply_compat(check=False)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("missing expected Odin 6.18.65 source file", result.stderr)
+
+    def test_removes_old_generated_notifier_shim(self):
+        makefile = self.root / "drivers/power/supply/Makefile"
+        makefile.write_text(
+            makefile.read_text(encoding="utf-8")
+            + "obj-$(CONFIG_QTI_BATTERY_CHARGER_ODIN) += "
+            "mi_disp_notifier_compat.o\n",
+            encoding="utf-8",
+        )
+        shim = self.root / "drivers/power/supply/mi_disp_notifier_compat.c"
+        shim.write_text(
+            "/* Temporary notifier bridge for the Odin charger port. */\n",
+            encoding="utf-8",
+        )
+        self.apply_compat()
+        self.assertNotIn("mi_disp_notifier_compat.o", makefile.read_text())
+        self.assertFalse(shim.exists())
 
     def test_missing_makefile_anchor_does_not_partially_edit_sources(self):
         source_before = self.source.read_text(encoding="utf-8")

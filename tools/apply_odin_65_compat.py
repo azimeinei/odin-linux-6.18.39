@@ -697,13 +697,33 @@ def main() -> int:
     root = Path(sys.argv[1])
     source = root / "drivers/power/supply/qti_battery_charger_odin.c"
     notifier_source = root / "drivers/power/supply/mi_disp_notifier_compat.c"
+    display_notifier = root / "techpack/display/msm/mi_disp/mi_disp_notifier.c"
     kconfig = root / "drivers/power/supply/Kconfig"
     makefile = root / "drivers/power/supply/Makefile"
-    repo = Path(__file__).resolve().parents[1]
-    notifier_template = repo / "drivers/power/supply/mi_disp_notifier_compat.c"
-    for path in (source, kconfig, makefile, notifier_template):
+    for path in (source, display_notifier, kconfig, makefile):
         if not path.is_file():
             raise SystemExit(f"missing expected Odin 6.18.65 source file: {path}")
+
+    display_notifier_text = display_notifier.read_text(encoding="utf-8")
+    display_symbols = (
+        "mi_disp_register_client",
+        "mi_disp_unregister_client",
+        "mi_disp_notifier_call_chain",
+    )
+    for symbol in display_symbols:
+        if not re.search(rf"\b(?:int|void)\s+{symbol}\s*\(", display_notifier_text):
+            raise SystemExit(
+                f"missing real display notifier implementation: {symbol}"
+            )
+
+    remove_notifier_source = False
+    if notifier_source.exists():
+        stale_text = notifier_source.read_text(encoding="utf-8")
+        if "Temporary notifier bridge for the Odin charger port." not in stale_text:
+            raise SystemExit(
+                "unexpected mi_disp_notifier_compat.c; refusing to remove it"
+            )
+        remove_notifier_source = True
 
     source_text = port_charger_source(source.read_text(encoding="utf-8"))
 
@@ -734,9 +754,6 @@ endif # ARCH_LAHAINA""",
 
     makefile_text = makefile.read_text(encoding="utf-8")
     odin_object = "obj-$(CONFIG_QTI_BATTERY_CHARGER_ODIN) += qti_battery_charger_odin.o"
-    notifier_object = (
-        "obj-$(CONFIG_QTI_BATTERY_CHARGER_ODIN) += mi_disp_notifier_compat.o"
-    )
     if odin_object not in makefile_text:
         updated_makefile = replace_once(
             makefile_text,
@@ -749,18 +766,22 @@ endif # ARCH_LAHAINA""",
         raise SystemExit("duplicate Odin charger Makefile entry")
     else:
         updated_makefile = makefile_text
-    if notifier_object not in updated_makefile:
-        updated_makefile = replace_once(
-            updated_makefile,
-            odin_object,
-            odin_object + "\n" + notifier_object,
-            "Odin charger notifier shim anchor",
-        )
-    elif updated_makefile.count(notifier_object) != 1:
+    notifier_object = (
+        "obj-$(CONFIG_QTI_BATTERY_CHARGER_ODIN) += mi_disp_notifier_compat.o"
+    )
+    notifier_lines = [
+        line
+        for line in updated_makefile.splitlines(keepends=True)
+        if line.rstrip("\r\n") == notifier_object
+    ]
+    if len(notifier_lines) > 1:
         raise SystemExit("duplicate Odin notifier shim Makefile entry")
+    if notifier_lines:
+        updated_makefile = updated_makefile.replace(notifier_lines[0], "", 1)
 
     source.write_text(source_text, encoding="utf-8", newline="\n")
-    notifier_source.write_bytes(notifier_template.read_bytes())
+    if remove_notifier_source:
+        notifier_source.unlink()
     kconfig.write_text(updated_kconfig, encoding="utf-8", newline="\n")
     makefile.write_text(updated_makefile, encoding="utf-8", newline="\n")
 

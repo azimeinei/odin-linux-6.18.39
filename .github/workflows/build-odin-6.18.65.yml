@@ -115,10 +115,10 @@ jobs:
           set -euo pipefail
           make -C "$KERNEL_SOURCE" O="$OUT_DIR" ARCH=arm64 LLVM=1 LLVM_IAS=1 \
             LOCALVERSION= KSU_PACKAGE_NAME="$KSU_PACKAGE_NAME" \
-            KBUILD_MODPOST_WARN= -j"$(nproc)" \
+            KBUILD_MODPOST_WARN=1 -j"$(nproc)" \
             Image.gz dtbs vmlinux modules
           make -C "$KERNEL_SOURCE" O="$OUT_DIR" ARCH=arm64 LLVM=1 LLVM_IAS=1 \
-            LOCALVERSION= KBUILD_MODPOST_WARN= \
+            LOCALVERSION= KBUILD_MODPOST_WARN=1 \
             KSU_PACKAGE_NAME="$KSU_PACKAGE_NAME" \
             INSTALL_MOD_PATH="$OUT_DIR/modules-root" modules_install
           test -s "$OUT_DIR/arch/arm64/boot/Image"
@@ -137,8 +137,13 @@ jobs:
             echo "unexpected SukiSU Ultra manager package in kernelsu.ko" >&2
             exit 1
           fi
+          cc "$KERNEL_SOURCE/KernelSU/kernel/tools/check_symbol.c" \
+            -o "$OUT_DIR/check_ksu_symbols"
+          "$OUT_DIR/check_ksu_symbols" "$ksu_module" "$OUT_DIR/vmlinux"
           printf 'kernelsu.ko vermagic=%s\n' "$vermagic"
           printf 'kernelsu.ko manager=%s\n' "$KSU_PACKAGE_NAME"
+          printf '%s\n' "all kernelsu.ko undefined symbols found in vmlinux" \
+            > "$OUT_DIR/kernelsu-symbol-check.txt"
 
       - name: Stage build evidence
         working-directory: odin-port
@@ -156,6 +161,7 @@ jobs:
           cp "$ksu_module" artifact/kernelsu.ko
           modinfo -F vermagic artifact/kernelsu.ko > artifact/kernelsu.vermagic.txt
           printf '%s\n' "$KSU_PACKAGE_NAME" > artifact/kernel-manager-package.txt
+          cp "$OUT_DIR/kernelsu-symbol-check.txt" artifact/
           cp "$OUT_DIR/include/config/kernel.release" artifact/kernel.release
           printf '%s\n' "bdeed1975c388b571e0ce77e8e0a08ebdaf79091" > artifact/source-commit.txt
           python3 tools/odin_validate_arm64_image.py \
