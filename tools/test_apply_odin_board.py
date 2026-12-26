@@ -58,11 +58,33 @@ class ApplyOdinBoardTests(unittest.TestCase):
         self.assertLess(head.index("msr\tdaifset, #8"), head.index("bl\trecord_mmu_state"))
         self.assertIn("\t.quad\t0\t\t\t\t// Image load offset", head)
 
+    def test_full_daif_mask_is_opt_in_and_precedes_first_call(self):
+        self.run_apply("--mask-early-daif")
+        head = (self.root / "arch/arm64/kernel/head.S").read_text()
+        self.assertEqual(head.count("msr\tdaifset, #0xf"), 1)
+        self.assertLess(head.index("msr\tdaifset, #0xf"), head.index("bl\trecord_mmu_state"))
+        self.assertIn("\t.quad\t0\t\t\t\t// Image load offset", head)
+
     def test_offset_and_debug_options_compose(self):
         self.run_apply("--odin-text-offset", "0x80000", "--mask-early-debug")
         head = (self.root / "arch/arm64/kernel/head.S").read_text()
         self.assertIn("msr\tdaifset, #8", head)
         self.assertIn("\t.quad\t0x80000\t\t\t\t// Image load offset", head)
+
+    def test_daif_mask_modes_are_mutually_exclusive(self):
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPT),
+                str(self.root),
+                "--mask-early-debug",
+                "--mask-early-daif",
+            ],
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("not allowed with argument", result.stderr)
 
     def test_missing_entry_fails_closed(self):
         (self.root / "arch/arm64/kernel/head.S").write_text(

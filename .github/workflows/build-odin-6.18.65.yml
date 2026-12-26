@@ -54,7 +54,8 @@ jobs:
           test "$(make -s -C "$KERNEL_SOURCE" kernelversion)" = "6.18.65"
           clang --version | grep -F "clang version 21.0.0"
           python3 tools/apply_odin_board.py "$KERNEL_SOURCE" \
-            --keep-source-config --mask-early-debug
+            --keep-source-config --mask-early-daif
+          python3 tools/apply_odin_65_compat.py "$KERNEL_SOURCE"
 
       - name: Configure and validate Odin
         working-directory: odin-port
@@ -73,6 +74,8 @@ jobs:
             --enable ARM64_4K_PAGES \
             --enable ARM64_VA_BITS_39 \
             --enable ARM64_PA_BITS_48 \
+            --enable QTI_BATTERY_CHARGER_ODIN \
+            --disable QTI_BATTERY_CHARGER_VENUS \
             --disable TOUCHSCREEN_ST_FTS_V521_SPI_K2 \
             --disable KSU \
             --disable DEBUG_INFO_BTF \
@@ -128,6 +131,7 @@ jobs:
           python3 tools/odin_validate_arm64_image.py \
             "$OUT_DIR/arch/arm64/boot/Image" --expected-text-offset 0 \
             | tee artifact/image-header.txt
+          cp "$OUT_DIR/.config" artifact/config.txt
           llvm-nm -n "$OUT_DIR/vmlinux" \
             | grep -E ' (primary_entry|record_mmu_state|preserve_boot_args|init_kernel_el|__cpu_setup|__primary_switch)$' \
             > artifact/early-symbols.txt

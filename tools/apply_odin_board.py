@@ -21,10 +21,16 @@ parser.add_argument(
     metavar="0x80000",
     help="experimental ARM64 Image offset matching the observed stock load address; not a proven fix",
 )
-parser.add_argument(
+daif_group = parser.add_mutually_exclusive_group()
+daif_group.add_argument(
     "--mask-early-debug",
     action="store_true",
     help="mask PSTATE.D at primary_entry as an opt-in ABL handoff experiment",
+)
+daif_group.add_argument(
+    "--mask-early-daif",
+    action="store_true",
+    help="mask PSTATE.DAIF at primary_entry as an opt-in ABL handoff experiment",
 )
 args = parser.parse_args()
 
@@ -90,17 +96,19 @@ if args.odin_text_offset is not None:
     head.write_text(head_text.replace(old, new, 1), encoding="utf-8", newline="\n")
     print(f"set ARM64 Image text_offset to {args.odin_text_offset:#x} in {head}")
 
-if args.mask_early_debug:
+if args.mask_early_debug or args.mask_early_daif:
     head = root / "arch/arm64/kernel/head.S"
     head_text = head.read_text(encoding="utf-8")
     old = """SYM_CODE_START(primary_entry)
 \tbl\trecord_mmu_state
 """
     new = """SYM_CODE_START(primary_entry)
-\tmsr\tdaifset, #8
+\tmsr\tdaifset, #0xf
 \tisb
 \tbl\trecord_mmu_state
 """
+    if args.mask_early_debug:
+        new = new.replace("#0xf", "#8")
     if head_text.count(old) != 1:
         raise SystemExit("cannot uniquely locate primary_entry")
     head.write_text(head_text.replace(old, new, 1), encoding="utf-8", newline="\n")
