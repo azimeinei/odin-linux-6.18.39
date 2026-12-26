@@ -60,6 +60,44 @@ def replace_class_callback_types(text: str) -> str:
     return text
 
 
+def port_battery_chg_remove(text: str) -> str:
+    pattern = re.compile(
+        r"static (?P<return_type>int|void) battery_chg_remove"
+        r"\(struct platform_device \*pdev\)\n\{(?P<body>.*?)\n\}",
+        re.DOTALL,
+    )
+    matches = list(pattern.finditer(text))
+    if len(matches) != 1:
+        raise SystemExit(
+            f"cannot uniquely locate battery_chg_remove: matches={len(matches)}"
+        )
+
+    match = matches[0]
+    body = match.group("body")
+    if match.group("return_type") == "int":
+        body = replace_once(
+            body,
+            "\t\treturn rc;",
+            "\t\treturn;",
+            "battery_chg_remove error return",
+        )
+        body = replace_once(
+            body,
+            "\n\treturn 0;",
+            "",
+            "battery_chg_remove success return",
+        )
+    elif re.search(r"\breturn\s+(?:rc|0)\s*;", body):
+        raise SystemExit("void battery_chg_remove still returns a value")
+
+    replacement = (
+        "static void battery_chg_remove(struct platform_device *pdev)\n{"
+        + body
+        + "\n}"
+    )
+    return text[: match.start()] + replacement + text[match.end() :]
+
+
 def replace_regex_once_idempotent(
     text: str, pattern: re.Pattern, replacement: str, marker: str, label: str
 ) -> str:
@@ -226,6 +264,13 @@ def port_odin_stock_abi(text: str) -> str:
         "count:%zu",
         "size_t count format",
     )
+    text = replace_once_idempotent(
+        text,
+        'snprintf(data, sizeof(data), "%08lx", bcdev->ss_auth_data[i]);',
+        'snprintf(data, sizeof(data), "%08x", bcdev->ss_auth_data[i]);',
+        "u32 authentication word format",
+    )
+    text = port_battery_chg_remove(text)
 
     text = replace_once_idempotent(
         text,

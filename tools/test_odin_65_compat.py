@@ -88,6 +88,21 @@ def charger_source_fixture():
         '\tpr_err("buf:%s, count:%d\\n", buf, count);\n'
         "\treturn count;\n"
         "}\n"
+        'snprintf(data, sizeof(data), "%08lx", bcdev->ss_auth_data[i]);\n'
+        "static int battery_chg_remove(struct platform_device *pdev)\n"
+        "{\n"
+        "\tint rc;\n"
+        "\trc = pmic_glink_unregister_client(bcdev->client);\n"
+        "\tif (rc < 0) {\n"
+        '\t\tpr_err("Error unregistering from pmic_glink, rc=%d\\n", rc);\n'
+        "\t\treturn rc;\n"
+        "\t}\n"
+        "\treturn 0;\n"
+        "}\n"
+        "static int chg_suspend(struct device *dev)\n"
+        "{\n"
+        "\treturn 0;\n"
+        "}\n"
         "static int power_supply_read_temp(struct thermal_zone_device *tzd)\n"
         "{\n"
         "\tstruct power_supply *psy;\n"
@@ -262,6 +277,23 @@ class ApplyOdin65CompatTests(unittest.TestCase):
         self.assertNotIn("strlcpy(", source)
         self.assertIn('pr_err("buf:%s, count:%zu\\n", buf, count);', source)
         self.assertNotIn("count:%d", source)
+        self.assertIn(
+            'snprintf(data, sizeof(data), "%08x", bcdev->ss_auth_data[i]);',
+            source,
+        )
+        self.assertNotIn(
+            'snprintf(data, sizeof(data), "%08lx", bcdev->ss_auth_data[i]);',
+            source,
+        )
+        remove_start = source.index(
+            "static void battery_chg_remove(struct platform_device *pdev)"
+        )
+        remove_end = source.index("static int chg_suspend", remove_start)
+        remove = source[remove_start:remove_end]
+        self.assertIn("return;", remove)
+        self.assertNotIn("return rc;", remove)
+        self.assertNotIn("return 0;", remove)
+        self.assertIn("rc=%d", remove)
         for name, prop in (
             ("bq2597x_chip_ok", "XM_PROP_BQ2597X_CHIP_OK"),
             ("bq2597x_slave_chip_ok", "XM_PROP_BQ2597X_SLAVE_CHIP_OK"),
