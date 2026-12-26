@@ -79,7 +79,8 @@ jobs:
           make -C "$KERNEL_SOURCE" O="$OUT_DIR" ARCH=arm64 LLVM=1 LLVM_IAS=1 \
             olddefconfig
           python3 tools/odin_validate_65_config.py "$OUT_DIR/.config"
-          test "$(cat "$OUT_DIR/include/config/kernel.release")" = "6.18.65"
+          test "$(make -s -C "$KERNEL_SOURCE" O="$OUT_DIR" ARCH=arm64 \
+            LLVM=1 LLVM_IAS=1 kernelrelease)" = "6.18.65"
 
       - name: Build Image, DTB, modules and symbols
         working-directory: odin-port
