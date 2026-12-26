@@ -11,3 +11,4 @@ dist/
 .config
 *.dtb
 *.dtbo
+__pycache__/
