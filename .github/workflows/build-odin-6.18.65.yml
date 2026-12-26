@@ -74,6 +74,8 @@ jobs:
             --enable ARM64_PA_BITS_48 \
             --disable TOUCHSCREEN_ST_FTS_V521_SPI_K2 \
             --disable KSU \
+            --disable DEBUG_INFO_BTF \
+            --disable DEBUG_INFO_BTF_MODULES \
             --set-str LOCALVERSION "" \
             --disable LOCALVERSION_AUTO
           make -C "$KERNEL_SOURCE" O="$OUT_DIR" ARCH=arm64 LLVM=1 LLVM_IAS=1 \
