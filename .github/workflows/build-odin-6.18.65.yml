@@ -2,6 +2,9 @@ name: Build Odin Linux 6.18.65
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - odin-venus-6.18.65-*
 
 permissions:
   contents: read
