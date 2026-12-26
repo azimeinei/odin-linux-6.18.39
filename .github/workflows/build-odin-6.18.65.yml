@@ -53,7 +53,8 @@ jobs:
             "bdeed1975c388b571e0ce77e8e0a08ebdaf79091"
           test "$(make -s -C "$KERNEL_SOURCE" kernelversion)" = "6.18.65"
           clang --version | grep -F "clang version 21.0.0"
-          python3 tools/apply_odin_board.py "$KERNEL_SOURCE" --keep-source-config
+          python3 tools/apply_odin_board.py "$KERNEL_SOURCE" \
+            --keep-source-config --mask-early-debug
 
       - name: Configure and validate Odin
         working-directory: odin-port
