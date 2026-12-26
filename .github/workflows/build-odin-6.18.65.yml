@@ -13,6 +13,8 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    env:
+      KSU_PACKAGE_NAME: com.sukisu.nova
     steps:
       - name: Checkout Odin board port
         uses: actions/checkout@v4
@@ -92,13 +94,13 @@ jobs:
             --set-str LOCALVERSION "" \
             --disable LOCALVERSION_AUTO
           make -C "$KERNEL_SOURCE" O="$OUT_DIR" ARCH=arm64 LLVM=1 LLVM_IAS=1 \
-            LOCALVERSION= \
+            LOCALVERSION= KSU_PACKAGE_NAME="$KSU_PACKAGE_NAME" \
             olddefconfig
           python3 tools/odin_validate_65_config.py "$OUT_DIR/.config"
           grep -Fx "CONFIG_KSU=m" "$OUT_DIR/.config"
           grep -Fx "CONFIG_KSU_MANUAL_SU=y" "$OUT_DIR/.config"
           make -C "$KERNEL_SOURCE" O="$OUT_DIR" ARCH=arm64 LLVM=1 \
-            LLVM_IAS=1 LOCALVERSION= prepare
+            LLVM_IAS=1 LOCALVERSION= KSU_PACKAGE_NAME="$KSU_PACKAGE_NAME" prepare
           test -s "$OUT_DIR/include/config/kernel.release"
           release="$(cat "$OUT_DIR/include/config/kernel.release")"
           printf 'kernel.release=%s\n' "$release"
@@ -112,10 +114,12 @@ jobs:
         run: |
           set -euo pipefail
           make -C "$KERNEL_SOURCE" O="$OUT_DIR" ARCH=arm64 LLVM=1 LLVM_IAS=1 \
-            LOCALVERSION= KBUILD_MODPOST_WARN= -j"$(nproc)" \
+            LOCALVERSION= KSU_PACKAGE_NAME="$KSU_PACKAGE_NAME" \
+            KBUILD_MODPOST_WARN= -j"$(nproc)" \
             Image.gz dtbs vmlinux modules
           make -C "$KERNEL_SOURCE" O="$OUT_DIR" ARCH=arm64 LLVM=1 LLVM_IAS=1 \
             LOCALVERSION= KBUILD_MODPOST_WARN= \
+            KSU_PACKAGE_NAME="$KSU_PACKAGE_NAME" \
             INSTALL_MOD_PATH="$OUT_DIR/modules-root" modules_install
           test -s "$OUT_DIR/arch/arm64/boot/Image"
           test -s "$OUT_DIR/arch/arm64/boot/Image.gz"
@@ -128,7 +132,13 @@ jobs:
           test -n "$ksu_module"
           vermagic="$(modinfo -F vermagic "$ksu_module")"
           test "${vermagic%% *}" = "6.18.65"
+          grep -aFq "$KSU_PACKAGE_NAME" "$ksu_module"
+          if grep -aFq "com.sukisu.ultra" "$ksu_module"; then
+            echo "unexpected SukiSU Ultra manager package in kernelsu.ko" >&2
+            exit 1
+          fi
           printf 'kernelsu.ko vermagic=%s\n' "$vermagic"
+          printf 'kernelsu.ko manager=%s\n' "$KSU_PACKAGE_NAME"
 
       - name: Stage build evidence
         working-directory: odin-port
@@ -145,6 +155,7 @@ jobs:
           ksu_module="$(find "$OUT_DIR" -type f -name kernelsu.ko -print -quit)"
           cp "$ksu_module" artifact/kernelsu.ko
           modinfo -F vermagic artifact/kernelsu.ko > artifact/kernelsu.vermagic.txt
+          printf '%s\n' "$KSU_PACKAGE_NAME" > artifact/kernel-manager-package.txt
           cp "$OUT_DIR/include/config/kernel.release" artifact/kernel.release
           printf '%s\n' "bdeed1975c388b571e0ce77e8e0a08ebdaf79091" > artifact/source-commit.txt
           python3 tools/odin_validate_arm64_image.py \
