@@ -63,6 +63,12 @@ class Odin65ConfigTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("CONFIG_KSU_MANUAL_SU=n (expected y)", result.stdout)
 
+    def test_requires_full_kallsyms_for_lkm_resolution(self):
+        self.values["KALLSYMS_ALL"] = "n"
+        result = self.run_validator()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("CONFIG_KALLSYMS_ALL=n (expected y)", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

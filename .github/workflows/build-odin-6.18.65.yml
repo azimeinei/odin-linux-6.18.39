@@ -89,6 +89,8 @@ jobs:
             --disable TOUCHSCREEN_ST_FTS_V521_SPI_K2 \
             --module KSU \
             --enable KSU_MANUAL_SU \
+            --enable KALLSYMS \
+            --enable KALLSYMS_ALL \
             --disable DEBUG_INFO_BTF \
             --disable DEBUG_INFO_BTF_MODULES \
             --set-str LOCALVERSION "" \
@@ -99,6 +101,8 @@ jobs:
           python3 tools/odin_validate_65_config.py "$OUT_DIR/.config"
           grep -Fx "CONFIG_KSU=m" "$OUT_DIR/.config"
           grep -Fx "CONFIG_KSU_MANUAL_SU=y" "$OUT_DIR/.config"
+          grep -Fx "CONFIG_KALLSYMS=y" "$OUT_DIR/.config"
+          grep -Fx "CONFIG_KALLSYMS_ALL=y" "$OUT_DIR/.config"
           make -C "$KERNEL_SOURCE" O="$OUT_DIR" ARCH=arm64 LLVM=1 \
             LLVM_IAS=1 LOCALVERSION= KSU_PACKAGE_NAME="$KSU_PACKAGE_NAME" prepare
           test -s "$OUT_DIR/include/config/kernel.release"
@@ -137,13 +141,30 @@ jobs:
             echo "unexpected SukiSU Ultra manager package in kernelsu.ko" >&2
             exit 1
           fi
-          cc "$KERNEL_SOURCE/KernelSU/kernel/tools/check_symbol.c" \
-            -o "$OUT_DIR/check_ksu_symbols"
-          "$OUT_DIR/check_ksu_symbols" "$ksu_module" "$OUT_DIR/vmlinux"
+          ksu_undefined_symbols="$(
+            llvm-nm -u --format=posix "$ksu_module" | awk 'NF { print $1 }' | sort -u
+          )"
+          kernel_defined_symbols="$(
+            llvm-nm --defined-only --format=posix "$OUT_DIR/vmlinux" \
+              | awk 'NF { print $1 }' | sort -u
+          )"
+          test -n "$ksu_undefined_symbols"
+          missing_symbols="$(
+            comm -23 \
+              <(printf '%s\n' "$ksu_undefined_symbols") \
+              <(printf '%s\n' "$kernel_defined_symbols")
+          )"
+          if [ -n "$missing_symbols" ]; then
+            printf 'KSU LKM references symbols absent from vmlinux:\n%s\n' \
+              "$missing_symbols" >&2
+            exit 1
+          fi
           printf 'kernelsu.ko vermagic=%s\n' "$vermagic"
           printf 'kernelsu.ko manager=%s\n' "$KSU_PACKAGE_NAME"
           printf '%s\n' "all kernelsu.ko undefined symbols found in vmlinux" \
             > "$OUT_DIR/kernelsu-symbol-check.txt"
+          printf '%s\n' "$ksu_undefined_symbols" \
+            > "$OUT_DIR/kernelsu-undefined-symbols.txt"
 
       - name: Stage build evidence
         working-directory: odin-port
@@ -162,6 +183,7 @@ jobs:
           modinfo -F vermagic artifact/kernelsu.ko > artifact/kernelsu.vermagic.txt
           printf '%s\n' "$KSU_PACKAGE_NAME" > artifact/kernel-manager-package.txt
           cp "$OUT_DIR/kernelsu-symbol-check.txt" artifact/
+          cp "$OUT_DIR/kernelsu-undefined-symbols.txt" artifact/
           cp "$OUT_DIR/include/config/kernel.release" artifact/kernel.release
           printf '%s\n' "bdeed1975c388b571e0ce77e8e0a08ebdaf79091" > artifact/source-commit.txt
           python3 tools/odin_validate_arm64_image.py \
