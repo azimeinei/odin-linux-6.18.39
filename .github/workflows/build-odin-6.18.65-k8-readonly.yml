@@ -1,0 +1,171 @@
+name: Build Odin 6.18.65 K8 read-only FTS
+
+on:
+  push:
+    branches:
+      - odin-venus-6.18.65-k8-*
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      KSU_PACKAGE_NAME: com.sukisu.nova
+    steps:
+      - name: Checkout Odin board port
+        uses: actions/checkout@v4
+        with:
+          path: odin-port
+
+      - name: Checkout pinned SM8350 6.18.65 reference
+        uses: actions/checkout@v4
+        with:
+          repository: hushangda/android_kernel_xiaomi_sm8350_venus
+          ref: bdeed1975c388b571e0ce77e8e0a08ebdaf79091
+          path: linux-6.18.65
+          fetch-depth: 1
+
+      - name: Test Odin port tooling
+        working-directory: odin-port
+        run: |
+          python3 -m unittest \
+            tools.test_apply_odin_board \
+            tools.test_odin_65_compat \
+            tools.test_odin_65_config
+
+      - name: Install host build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison cpio device-tree-compiler dwarves flex \
+            kmod libdw-dev libelf-dev libssl-dev python3
+
+      - name: Install Android NDK r29
+        uses: android-actions/setup-android@v4
+
+      - name: Install pinned Android NDK package
+        run: |
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager --install "ndk;29.0.14206865"
+          echo "$ANDROID_HOME/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64/bin" >> "$GITHUB_PATH"
+
+      - name: Verify source and install Odin DT
+        working-directory: odin-port
+        env:
+          KERNEL_SOURCE: ../linux-6.18.65
+        run: |
+          set -euo pipefail
+          test "$(git -C "$KERNEL_SOURCE" rev-parse HEAD)" = \
+            "bdeed1975c388b571e0ce77e8e0a08ebdaf79091"
+          test "$(make -s -C "$KERNEL_SOURCE" kernelversion)" = "6.18.65"
+          clang --version | grep -F "clang version 21.0.0"
+          python3 tools/apply_odin_board.py "$KERNEL_SOURCE" \
+            --keep-source-config --mask-early-daif
+          python3 tools/apply_odin_65_compat.py "$KERNEL_SOURCE"
+
+      - name: Decode private K8 firmware and apply read-only FTS patch
+        working-directory: odin-port
+        env:
+          KERNEL_SOURCE: ../linux-6.18.65
+          K8_FTB_ZLIB_1: ${{ secrets.ODIN_K8_FTB_ZLIB_1 }}
+          K8_FTB_ZLIB_2: ${{ secrets.ODIN_K8_FTB_ZLIB_2 }}
+          K8_FTB_ZLIB_3: ${{ secrets.ODIN_K8_FTB_ZLIB_3 }}
+          K8_FTB_ZLIB_4: ${{ secrets.ODIN_K8_FTB_ZLIB_4 }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import base64, os, pathlib, zlib
+          chunks = [os.environ[f"K8_FTB_ZLIB_{i}"] for i in range(1, 5)]
+          payload = zlib.decompress(base64.b64decode("".join(chunks)))
+          if len(payload) != 124072 or payload[:4] != bytes.fromhex("55aa55aa") or payload[8:10] != bytes.fromhex("3640"):
+              raise SystemExit("K8 firmware size/magic/target mismatch")
+          out = pathlib.Path("../linux-6.18.65/prebuilts/firmware/odin/st_fts_k8.ftb")
+          out.parent.mkdir(parents=True, exist_ok=True)
+          out.write_bytes(payload)
+          print("K8 firmware decoded and target validated")
+          PY
+          git -C "$KERNEL_SOURCE" apply "$GITHUB_WORKSPACE/odin-port/ci/k8/fts_k8_readonly.patch"
+          git -C "$KERNEL_SOURCE" diff --check
+          python3 ci/k8/verify_odin_k8_readonly_paths.py "$KERNEL_SOURCE" --self-test
+
+      - name: Configure and validate Odin K8 FTS
+        working-directory: odin-port
+        env:
+          KERNEL_SOURCE: ../linux-6.18.65
+          OUT_DIR: ${{ runner.temp }}/out-odin-6.18.65-k8
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT_DIR"
+          cp "$KERNEL_SOURCE/configs/venus_6.18.65_verified.config" "$OUT_DIR/.config"
+          "$KERNEL_SOURCE/scripts/config" --file "$OUT_DIR/.config" \
+            --enable ARCH_QCOM \
+            --enable ARCH_LAHAINA \
+            --enable MSM_GENI_SE \
+            --enable SERIAL_MSM_GENI \
+            --enable ARM64_4K_PAGES \
+            --enable ARM64_VA_BITS_39 \
+            --enable ARM64_PA_BITS_48 \
+            --disable TOUCHSCREEN_ST_FTS_V521_SPI_K2 \
+            --disable TOUCHSCREEN_ST_FTS_V521_SPI_K2_AUTO_UPDATE \
+            --enable TOUCHSCREEN_ST_FTS_V521_SPI_K8_READONLY \
+            --enable FW_LOADER \
+            --set-str EXTRA_FIRMWARE st_fts_k8.ftb \
+            --set-str EXTRA_FIRMWARE_DIR prebuilts/firmware/odin \
+            --module KSU \
+            --enable KSU_MANUAL_SU \
+            --enable KALLSYMS \
+            --enable KALLSYMS_ALL \
+            --disable DEBUG_INFO_BTF \
+            --disable DEBUG_INFO_BTF_MODULES \
+            --set-str LOCALVERSION "" \
+            --disable LOCALVERSION_AUTO
+          make -C "$KERNEL_SOURCE" O="$OUT_DIR" ARCH=arm64 LLVM=1 LLVM_IAS=1 \
+            LOCALVERSION= KSU_PACKAGE_NAME="$KSU_PACKAGE_NAME" olddefconfig
+          python3 ci/k8/verify_k8_ci_config.py "$OUT_DIR/.config" \
+            "$KERNEL_SOURCE/prebuilts/firmware/odin/st_fts_k8.ftb"
+          grep -Fx "CONFIG_TOUCHSCREEN_ST_FTS_V521_SPI_K8_READONLY=y" "$OUT_DIR/.config"
+          grep -Fx "# CONFIG_TOUCHSCREEN_ST_FTS_V521_SPI_K2 is not set" "$OUT_DIR/.config"
+          make -C "$KERNEL_SOURCE" O="$OUT_DIR" ARCH=arm64 LLVM=1 LLVM_IAS=1 \
+            LOCALVERSION= KSU_PACKAGE_NAME="$KSU_PACKAGE_NAME" prepare
+          test "$(cat "$OUT_DIR/include/config/kernel.release")" = "6.18.65"
+
+      - name: Build K8 Image, DTB, modules and symbols
+        working-directory: odin-port
+        env:
+          KERNEL_SOURCE: ../linux-6.18.65
+          OUT_DIR: ${{ runner.temp }}/out-odin-6.18.65-k8
+        run: |
+          set -euo pipefail
+          make -C "$KERNEL_SOURCE" O="$OUT_DIR" ARCH=arm64 LLVM=1 LLVM_IAS=1 \
+            LOCALVERSION= KSU_PACKAGE_NAME="$KSU_PACKAGE_NAME" \
+            KBUILD_MODPOST_WARN=1 -j"$(nproc)" \
+            Image.gz dtbs vmlinux modules
+          test -s "$OUT_DIR/arch/arm64/boot/Image"
+          test -s "$OUT_DIR/arch/arm64/boot/Image.gz"
+          test -s "$OUT_DIR/arch/arm64/boot/dts/qcom/sm8350-xiaomi-odin.dtb"
+          test -s "$OUT_DIR/vmlinux"
+          test "$(cat "$OUT_DIR/include/config/kernel.release")" = "6.18.65"
+
+      - name: Stage non-sensitive K8 build report
+        working-directory: odin-port
+        env:
+          KERNEL_SOURCE: ../linux-6.18.65
+          OUT_DIR: ${{ runner.temp }}/out-odin-6.18.65-k8
+        run: |
+          set -euo pipefail
+          mkdir -p k8-report
+          python3 ci/k8/verify_k8_ci_config.py "$OUT_DIR/.config" \
+            "$KERNEL_SOURCE/prebuilts/firmware/odin/st_fts_k8.ftb" > k8-report/config-and-firmware-check.txt
+          cp "$OUT_DIR/.config" k8-report/config.txt
+          printf '%s\n' "bdeed1975c388b571e0ce77e8e0a08ebdaf79091" > k8-report/source-commit.txt
+          printf '%s\n' "K8 FTS read-only build completed; kernel binaries intentionally not uploaded" > k8-report/build-status.txt
+          sha256sum k8-report/* > k8-report/SHA256SUMS
+
+      - name: Upload non-sensitive K8 build report
+        uses: actions/upload-artifact@v4
+        with:
+          name: odin-6.18.65-k8-readonly-report
+          path: odin-port/k8-report/*
+          retention-days: 7
