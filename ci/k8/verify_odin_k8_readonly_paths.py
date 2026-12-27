@@ -259,8 +259,10 @@ def self_test(root: Path) -> None:
     with tempfile.TemporaryDirectory(prefix="fts-k8-guard-negative-") as temp:
         for index, (rel, function, expected_label) in enumerate(mutations):
             copy_root = Path(temp) / str(index)
-            shutil.copytree(root, copy_root, symlinks=True)
-            path = copy_root / FTS_REL / rel
+            copy_fts = copy_root / FTS_REL
+            copy_fts.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(root / FTS_REL, copy_fts, symlinks=True)
+            path = copy_fts / rel
             text = path.read_text(encoding="utf-8")
             path.write_text(remove_one_guard(text, function), encoding="utf-8")
             failures = check(copy_root, verbose=False)
