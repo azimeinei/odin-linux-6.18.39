@@ -29,7 +29,11 @@ for key in (
 ):
     require(key, "y")
 require("CONFIG_TOUCHSCREEN_ST_FTS_V521_SPI_K2", "n")
-require("CONFIG_TOUCHSCREEN_ST_FTS_V521_SPI_K2_AUTO_UPDATE", "n")
+# K2_AUTO_UPDATE depends on K2 and is legitimately absent after K2=n.
+auto_update = values.get("CONFIG_TOUCHSCREEN_ST_FTS_V521_SPI_K2_AUTO_UPDATE", "n")
+print(f"CONFIG_TOUCHSCREEN_ST_FTS_V521_SPI_K2_AUTO_UPDATE={auto_update}")
+if auto_update != "n":
+    raise SystemExit(f"CONFIG_TOUCHSCREEN_ST_FTS_V521_SPI_K2_AUTO_UPDATE: expected n/absent, got {auto_update}")
 require("CONFIG_EXTRA_FIRMWARE", '"st_fts_k8.ftb"')
 require("CONFIG_EXTRA_FIRMWARE_DIR", '"prebuilts/firmware/odin"')
 if len(fw) != 124072 or fw[:4] != bytes.fromhex("55aa55aa") or fw[8:10] != bytes.fromhex("3640"):
