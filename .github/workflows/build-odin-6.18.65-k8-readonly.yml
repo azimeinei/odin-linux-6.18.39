@@ -148,6 +148,44 @@ jobs:
           test -s "$OUT_DIR/vmlinux"
           test "$(cat "$OUT_DIR/include/config/kernel.release")" = "6.18.65"
 
+      - name: Encrypt RAM-boot kernel for local device test
+        working-directory: odin-port
+        env:
+          OUT_DIR: ${{ runner.temp }}/out-odin-6.18.65-k8
+          K8_TRANSFER_KEY_B64: ${{ secrets.ODIN_K8_TRANSFER_KEY_B64 }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import base64, os
+          key = base64.b64decode(os.environ["K8_TRANSFER_KEY_B64"], validate=True)
+          if len(key) != 64:
+              raise SystemExit("transfer key must be 64 bytes")
+          open(os.path.join(os.environ["RUNNER_TEMP"], "odin-k8-aes.hex"), "w").write(key[:32].hex())
+          PY
+          iv="$(openssl rand -hex 16)"
+          export K8_ENCRYPTION_IV="$iv"
+          mkdir -p k8-encrypted
+          aes_key="$(cat "$RUNNER_TEMP/odin-k8-aes.hex")"
+          openssl enc -aes-256-cbc -K "$aes_key" -iv "$iv" \
+            -in "$OUT_DIR/arch/arm64/boot/Image.gz" \
+            -out k8-encrypted/Image.gz.aes256cbc
+          python3 - <<'PY'
+          import base64, hashlib, hmac, json, os, pathlib
+          key = base64.b64decode(os.environ["K8_TRANSFER_KEY_B64"], validate=True)
+          cipher = pathlib.Path("k8-encrypted/Image.gz.aes256cbc").read_bytes()
+          iv = bytes.fromhex(os.environ["K8_ENCRYPTION_IV"])
+          meta = {
+              "cipher": "AES-256-CBC",
+              "hmac": "HMAC-SHA256",
+              "iv_hex": iv.hex(),
+              "ciphertext_sha256": hashlib.sha256(cipher).hexdigest(),
+              "ciphertext_bytes": len(cipher),
+              "authentication_tag_hex": hmac.new(key[32:], iv + cipher, hashlib.sha256).hexdigest(),
+          }
+          pathlib.Path("k8-encrypted/metadata.json").write_text(json.dumps(meta, sort_keys=True) + "\n")
+          PY
+          rm -f "$RUNNER_TEMP/odin-k8-aes.hex"
+
       - name: Stage non-sensitive K8 build report
         working-directory: odin-port
         env:
@@ -169,3 +207,12 @@ jobs:
           name: odin-6.18.65-k8-readonly-report
           path: odin-port/k8-report/*
           retention-days: 7
+
+      - name: Upload encrypted RAM-boot kernel for local testing
+        uses: actions/upload-artifact@v4
+        with:
+          name: odin-6.18.65-k8-encrypted-ramboot-input
+          path: |
+            odin-port/k8-encrypted/Image.gz.aes256cbc
+            odin-port/k8-encrypted/metadata.json
+          retention-days: 1
