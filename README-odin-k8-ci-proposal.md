@@ -1,7 +1,11 @@
 # Odin 6.18.65 K8 read-only CI proposal
 
-This is a local proposal package only. It has not been copied to the dirty
-`odin-linux-6.18.39-repo` worktree, committed, pushed, or dispatched.
+This workflow is maintained on the isolated branch
+`odin-6.18.65-k8-readonly-round15-ufs`, not in the dirty
+`odin-linux-6.18.39-repo` worktree. It has been pushed, but no successful cloud
+build has run: dispatch `52447905533` stopped at firmware decode because all four
+private Actions firmware secrets were empty. The local Round40 build below is
+the current successful exact-config build evidence.
 
 ## Included files
 
@@ -37,13 +41,13 @@ The first GitHub K8 run `52219681887` used a config artifact with
 `CONFIG_MACH_XIAOMI_VENUS=y` and `CONFIG_USB_DWC3_MSM=y`; it does not reproduce
 the local Odin config. Follow-up run `52447905533` checked out pinned source but
 failed before config/build because all four private firmware secrets were empty.
-The current repo worktree contains unrelated uncommitted
-changes and is ahead/behind `origin/main`; leave it untouched until separately
-reviewed. The patch must first be applied and checked in a **fresh worktree** at
-the pinned source commit.
+The current repo worktree contains unrelated uncommitted changes and is
+ahead/behind `origin/main`; leave it untouched. The workflow applies the patch
+and config in a **fresh worktree** at the pinned source commit. Latest branch
+commit after Round40 reproducibility correction: `4d771ebff3b09cffe5723c9e2db11f9858bd33fa`.
 
 This proposal contains no phone command. It does not prove WALT runtime,
 camera-frame delivery, fingerprint authentication, FTS sensing initialization,
-or controller-NVM safety. Device testing remains separate and requires explicit
-authorization for RAM-only boot; no persistent flash or controller write is
-permitted.
+or controller-NVM safety. A Round40 local candidate received one RAM-only boot
+probe but stayed in fastboot; stock was restored. No persistent flash or
+controller write is permitted.
