@@ -1,0 +1,1267 @@
+diff --git a/KernelSU/kernel/Kbuild b/KernelSU/kernel/Kbuild
+index 17abbf5e8..ae955273b 100644
+--- a/KernelSU/kernel/Kbuild
++++ b/KernelSU/kernel/Kbuild
+@@ -126,7 +126,14 @@ KSU_KERNEL_DIR := $(src)
+ endif
+ endif
+ 
++# This KernelSU source is integrated under drivers/kernelsu in this tree.
++# Keep KSU_KERNEL_DIR absolute for out-of-tree output directories.
++KSU_KERNEL_DIR := $(srctree)/drivers/kernelsu
++
+ ccflags-y += -I$(KSU_KERNEL_DIR) -I$(KSU_KERNEL_DIR)/include
++ccflags-y += -I$(srctree)/drivers/kernelsu/include
++ccflags-y += -I$(KSU_KERNEL_DIR)/include -I$(srctree)/KernelSU
++ccflags-y += -I$(srctree)/KernelSU/kernel
+ 
+ # preinit runner: a static nolibc binary embedded into kernelsu, see preinit/.
+ # It is built against the installed UAPI headers of the target kernel
+diff --git a/arch/arm64/boot/dts/qcom/Makefile b/arch/arm64/boot/dts/qcom/Makefile
+index dffdb219f..f229e2fcd 100644
+--- a/arch/arm64/boot/dts/qcom/Makefile
++++ b/arch/arm64/boot/dts/qcom/Makefile
+@@ -293,6 +293,7 @@ dtb-$(CONFIG_ARCH_QCOM)	+= sm8350-microsoft-surface-duo2.dtb
+ dtb-$(CONFIG_ARCH_QCOM)	+= sm8350-mtp.dtb
+ dtb-$(CONFIG_ARCH_QCOM)	+= sm8350-sony-xperia-sagami-pdx214.dtb
+ dtb-$(CONFIG_ARCH_QCOM)	+= sm8350-sony-xperia-sagami-pdx215.dtb
++dtb-$(CONFIG_ARCH_QCOM)	+= sm8350-xiaomi-odin.dtb
+ dtb-$(CONFIG_ARCH_QCOM)	+= sm8450-hdk.dtb
+ dtb-$(CONFIG_ARCH_QCOM)	+= sm8450-qrd.dtb
+ dtb-$(CONFIG_ARCH_QCOM)	+= sm8450-samsung-r0q.dtb
+diff --git a/arch/arm64/configs/odin_defconfig b/arch/arm64/configs/odin_defconfig
+index ea7b205e2..f66c37d65 100644
+--- a/arch/arm64/configs/odin_defconfig
++++ b/arch/arm64/configs/odin_defconfig
+@@ -1,4 +1,6 @@
+ CONFIG_LOCALVERSION="-tanz66"
++CONFIG_ARCH_QCOM=y
++CONFIG_ARCH_LAHAINA=y
+ CONFIG_AUDIT=y
+ CONFIG_PRINT_SUSPEND_EPOCH_QGKI=y
+ CONFIG_NO_HZ=y
+@@ -358,7 +360,7 @@ CONFIG_CNSS_ASYNC=y
+ CONFIG_BUS_AUTO_SUSPEND=y
+ CONFIG_CNSS_QCA6490=y
+ CONFIG_CNSS_GENL=y
+-CONFIG_WCNSS_MEM_PRE_ALLOC=y
++# CONFIG_WCNSS_MEM_PRE_ALLOC is not set
+ CONFIG_INPUT_EVDEV=y
+ CONFIG_KEYBOARD_GPIO=y
+ # CONFIG_INPUT_MOUSE is not set
+@@ -458,6 +460,7 @@ CONFIG_WATCHDOG_CORE=y
+ CONFIG_MFD_ACT8945A=y
+ CONFIG_MFD_I2C_PMIC=y
+ CONFIG_MFD_SPMI_PMIC=y
++CONFIG_REGULATOR=y
+ CONFIG_REGULATOR_FIXED_VOLTAGE=y
+ CONFIG_REGULATOR_QTI_FIXED_VOLTAGE=y
+ CONFIG_REGULATOR_PROXY_CONSUMER=y
+@@ -539,7 +542,7 @@ CONFIG_USB_EHCI_HCD_PLATFORM=y
+ CONFIG_USB_STORAGE=y
+ CONFIG_USB_UAS=y
+ CONFIG_USB_DWC3=y
+-CONFIG_USB_DWC3_MSM=y
++# CONFIG_USB_DWC3_MSM is not set
+ CONFIG_USB_EHSET_TEST_FIXTURE=y
+ CONFIG_USB_LINK_LAYER_TEST=y
+ CONFIG_USB_REDRIVER_NB7VPQ904M=y
+diff --git a/drivers/clk/Makefile b/drivers/clk/Makefile
+index 4244d5ae2..40be63e41 100644
+--- a/drivers/clk/Makefile
++++ b/drivers/clk/Makefile
+@@ -139,7 +139,7 @@ obj-$(CONFIG_ARCH_MA35)			+= nuvoton/
+ obj-$(CONFIG_COMMON_CLK_NXP)		+= nxp/
+ obj-$(CONFIG_COMMON_CLK_PISTACHIO)	+= pistachio/
+ obj-$(CONFIG_COMMON_CLK_PXA)		+= pxa/
+-ifeq ($(CONFIG_MACH_XIAOMI_VENUS),y)
++ifneq ($(filter y,$(CONFIG_MACH_XIAOMI_VENUS) $(CONFIG_MACH_XIAOMI_ODIN)),)
+ obj-$(CONFIG_COMMON_CLK_QCOM)		+= qcom-lahaina/
+ else
+ obj-$(CONFIG_COMMON_CLK_QCOM)		+= qcom/
+diff --git a/drivers/clocksource/arm_arch_timer_mmio.c b/drivers/clocksource/arm_arch_timer_mmio.c
+index c2afd0b8c..42ec58f1b 100644
+--- a/drivers/clocksource/arm_arch_timer_mmio.c
++++ b/drivers/clocksource/arm_arch_timer_mmio.c
+@@ -55,7 +55,7 @@ struct arch_timer {
+ #define evt_to_arch_timer(e) container_of(e, struct arch_timer, evt)
+ #define cs_to_arch_timer(c) container_of(c, struct arch_timer, cs)
+ 
+-#ifdef CONFIG_MACH_XIAOMI_VENUS
++#if defined(CONFIG_MACH_XIAOMI_VENUS) || defined(CONFIG_MACH_XIAOMI_ODIN)
+ static DEFINE_RAW_SPINLOCK(venus_timer_lock);
+ static void __iomem *venus_timer_base;
+ 
+diff --git a/drivers/cpufreq/Makefile b/drivers/cpufreq/Makefile
+index 197abd8da..6f9c6db4a 100644
+--- a/drivers/cpufreq/Makefile
++++ b/drivers/cpufreq/Makefile
+@@ -77,7 +77,7 @@ obj-$(CONFIG_MACH_MVEBU_V7)		+= mvebu-cpufreq.o
+ obj-$(CONFIG_ARM_OMAP2PLUS_CPUFREQ)	+= omap-cpufreq.o
+ obj-$(CONFIG_ARM_PXA2xx_CPUFREQ)	+= pxa2xx-cpufreq.o
+ obj-$(CONFIG_PXA3xx)			+= pxa3xx-cpufreq.o
+-ifeq ($(CONFIG_MACH_XIAOMI_VENUS),y)
++ifneq ($(filter y,$(CONFIG_MACH_XIAOMI_VENUS) $(CONFIG_MACH_XIAOMI_ODIN)),)
+ obj-$(CONFIG_ARM_QCOM_CPUFREQ_HW)	+= qcom-cpufreq-hw-venus.o
+ else
+ obj-$(CONFIG_ARM_QCOM_CPUFREQ_HW)	+= qcom-cpufreq-hw.o
+diff --git a/drivers/devfreq/devfreq.c b/drivers/devfreq/devfreq.c
+index 2559c9aa7..c3872a7c5 100644
+--- a/drivers/devfreq/devfreq.c
++++ b/drivers/devfreq/devfreq.c
+@@ -448,7 +448,7 @@ int update_devfreq(struct devfreq *devfreq)
+ }
+ EXPORT_SYMBOL(update_devfreq);
+ 
+-#ifdef CONFIG_MACH_XIAOMI_VENUS
++#if defined(CONFIG_MACH_XIAOMI_VENUS) || defined(CONFIG_MACH_XIAOMI_ODIN)
+ int devfreq_set_vendor_freq_limits(struct devfreq *devfreq,
+ 					 unsigned long min_freq,
+ 					 unsigned long max_freq)
+diff --git a/drivers/dma-buf/dma-buf.c b/drivers/dma-buf/dma-buf.c
+index 52c0edae6..fc0d4b0f4 100644
+--- a/drivers/dma-buf/dma-buf.c
++++ b/drivers/dma-buf/dma-buf.c
+@@ -1454,7 +1454,7 @@ void dma_buf_put(struct dma_buf *dmabuf)
+ }
+ EXPORT_SYMBOL_NS_GPL(dma_buf_put, "DMA_BUF");
+ 
+-#ifdef CONFIG_MACH_XIAOMI_VENUS
++#if defined(CONFIG_MACH_XIAOMI_VENUS) || defined(CONFIG_MACH_XIAOMI_ODIN)
+ void dma_buf_put_sync(struct dma_buf *dmabuf)
+ {
+ 	if (WARN_ON(!dmabuf || !dmabuf->file))
+diff --git a/drivers/firmware/qcom/Makefile b/drivers/firmware/qcom/Makefile
+index a87f8d2c7..5cb476949 100644
+--- a/drivers/firmware/qcom/Makefile
++++ b/drivers/firmware/qcom/Makefile
+@@ -11,3 +11,4 @@ obj-$(CONFIG_QCOM_QSEECOM)	+= qcom_qseecom.o
+ obj-$(CONFIG_QCOM_QSEECOM_UEFISECAPP) += qcom_qseecom_uefisecapp.o
+ 
+ qcom-scm-$(CONFIG_MACH_XIAOMI_VENUS) += qcom_scm_venus.o
++qcom-scm-$(CONFIG_MACH_XIAOMI_ODIN) += qcom_scm_venus.o
+diff --git a/drivers/firmware/qcom/qcom_scm-smc.c b/drivers/firmware/qcom/qcom_scm-smc.c
+index 9e46d776d..71e4fee5c 100644
+--- a/drivers/firmware/qcom/qcom_scm-smc.c
++++ b/drivers/firmware/qcom/qcom_scm-smc.c
+@@ -230,7 +230,7 @@ int __scm_smc_call(struct device *dev, const struct qcom_scm_desc *desc,
+ 	return scm_smc_call_mode(dev, desc, convention, res, atomic, true);
+ }
+ 
+-#ifdef CONFIG_MACH_XIAOMI_VENUS
++#if defined(CONFIG_MACH_XIAOMI_VENUS) || defined(CONFIG_MACH_XIAOMI_ODIN)
+ int scm_smc_call_noretry(struct device *dev, const struct qcom_scm_desc *desc,
+ 			 enum qcom_scm_convention convention, struct qcom_scm_res *res)
+ {
+diff --git a/drivers/firmware/qcom/qcom_scm.c b/drivers/firmware/qcom/qcom_scm.c
+index 6e0c5d917..e6205e9bf 100644
+--- a/drivers/firmware/qcom/qcom_scm.c
++++ b/drivers/firmware/qcom/qcom_scm.c
+@@ -380,7 +380,7 @@ static bool __qcom_scm_is_call_available(struct device *dev, u32 svc_id,
+ 
+ 	return ret ? false : !!res.result[0];
+ }
+-#ifdef CONFIG_MACH_XIAOMI_VENUS
++#if defined(CONFIG_MACH_XIAOMI_VENUS) || defined(CONFIG_MACH_XIAOMI_ODIN)
+ #include "qcom_scm_venus.h"
+ 
+ struct device *venus_scm_device(void)
+diff --git a/drivers/firmware/qcom/qcom_scm.h b/drivers/firmware/qcom/qcom_scm.h
+index 84e2bb9db..37a15b07f 100644
+--- a/drivers/firmware/qcom/qcom_scm.h
++++ b/drivers/firmware/qcom/qcom_scm.h
+@@ -82,7 +82,7 @@ int scm_legacy_call_atomic(struct device *dev, const struct qcom_scm_desc *desc,
+ int scm_legacy_call(struct device *dev, const struct qcom_scm_desc *desc,
+ 		    struct qcom_scm_res *res);
+ 
+-#ifdef CONFIG_MACH_XIAOMI_VENUS
++#if defined(CONFIG_MACH_XIAOMI_VENUS) || defined(CONFIG_MACH_XIAOMI_ODIN)
+ int scm_smc_call_noretry(struct device *dev, const struct qcom_scm_desc *desc,
+ 			 enum qcom_scm_convention convention, struct qcom_scm_res *res);
+ int venus_scm_pas_init_image(u32 peripheral, const void *metadata, size_t size);
+diff --git a/drivers/firmware/qcom/qcom_scm_venus.c b/drivers/firmware/qcom/qcom_scm_venus.c
+index 2d4dad646..a7519f2c5 100644
+--- a/drivers/firmware/qcom/qcom_scm_venus.c
++++ b/drivers/firmware/qcom/qcom_scm_venus.c
+@@ -895,6 +895,7 @@ int qcom_scm_tsens_reinit(int *tsens_ret)
+ }
+ EXPORT_SYMBOL(qcom_scm_tsens_reinit);
+ 
++#ifdef CONFIG_MACH_XIAOMI_VENUS
+ int qcom_scm_set_cold_boot_addr(void *entry, const cpumask_t *cpus)
+ {
+ 	return venus_do_set_cold_boot_addr(venus_scm_device(), entry,
+@@ -907,3 +908,4 @@ int qcom_scm_set_warm_boot_addr(void *entry, const cpumask_t *cpus)
+ 	return venus_do_set_warm_boot_addr(venus_scm_device(), entry, cpus);
+ }
+ EXPORT_SYMBOL(qcom_scm_set_warm_boot_addr);
++#endif
+diff --git a/drivers/gpu/drm/drm_file.c b/drivers/gpu/drm/drm_file.c
+index b0dfdd521..d888c4849 100644
+--- a/drivers/gpu/drm/drm_file.c
++++ b/drivers/gpu/drm/drm_file.c
+@@ -405,7 +405,7 @@ EXPORT_SYMBOL(drm_open);
+ 
+ static void drm_lastclose(struct drm_device *dev)
+ {
+-#ifdef CONFIG_MACH_XIAOMI_VENUS
++#if defined(CONFIG_MACH_XIAOMI_VENUS) || defined(CONFIG_MACH_XIAOMI_ODIN)
+ 	if (dev->driver->lastclose)
+ 		dev->driver->lastclose(dev);
+ #endif
+diff --git a/drivers/gpu/drm/drm_panel.c b/drivers/gpu/drm/drm_panel.c
+index 945a5047a..2be049318 100644
+--- a/drivers/gpu/drm/drm_panel.c
++++ b/drivers/gpu/drm/drm_panel.c
+@@ -63,7 +63,7 @@ void drm_panel_init(struct drm_panel *panel, struct device *dev,
+ 		DRM_WARN("%s: %s: a valid connector type is required!\n", __func__, dev_name(dev));
+ 
+ 	INIT_LIST_HEAD(&panel->list);
+-#ifdef CONFIG_MACH_XIAOMI_VENUS
++#if defined(CONFIG_MACH_XIAOMI_VENUS) || defined(CONFIG_MACH_XIAOMI_ODIN)
+ 	BLOCKING_INIT_NOTIFIER_HEAD(&panel->nh);
+ #endif
+ 	INIT_LIST_HEAD(&panel->followers);
+@@ -74,7 +74,7 @@ void drm_panel_init(struct drm_panel *panel, struct device *dev,
+ }
+ EXPORT_SYMBOL(drm_panel_init);
+ 
+-#ifdef CONFIG_MACH_XIAOMI_VENUS
++#if defined(CONFIG_MACH_XIAOMI_VENUS) || defined(CONFIG_MACH_XIAOMI_ODIN)
+ int drm_panel_notifier_register(struct drm_panel *panel,
+                                 struct notifier_block *nb)
+ {
+diff --git a/drivers/gpu/drm/drm_probe_helper.c b/drivers/gpu/drm/drm_probe_helper.c
+index ddc5253cb..1686e8558 100644
+--- a/drivers/gpu/drm/drm_probe_helper.c
++++ b/drivers/gpu/drm/drm_probe_helper.c
+@@ -733,7 +733,7 @@ EXPORT_SYMBOL(drm_helper_probe_single_connector_modes);
+ void drm_kms_helper_hotplug_event(struct drm_device *dev)
+ {
+ 	drm_sysfs_hotplug_event(dev);
+-#ifdef CONFIG_MACH_XIAOMI_VENUS
++#if defined(CONFIG_MACH_XIAOMI_VENUS) || defined(CONFIG_MACH_XIAOMI_ODIN)
+ 	if (dev->mode_config.funcs && dev->mode_config.funcs->output_poll_changed)
+ 		dev->mode_config.funcs->output_poll_changed(dev);
+ #endif
+@@ -753,7 +753,7 @@ void drm_kms_helper_connector_hotplug_event(struct drm_connector *connector)
+ 	struct drm_device *dev = connector->dev;
+ 
+ 	drm_sysfs_connector_hotplug_event(connector);
+-#ifdef CONFIG_MACH_XIAOMI_VENUS
++#if defined(CONFIG_MACH_XIAOMI_VENUS) || defined(CONFIG_MACH_XIAOMI_ODIN)
+ 	if (dev->mode_config.funcs && dev->mode_config.funcs->output_poll_changed)
+ 		dev->mode_config.funcs->output_poll_changed(dev);
+ #endif
+diff --git a/drivers/input/fingerprint/goodix_fod/gf_spi.c b/drivers/input/fingerprint/goodix_fod/gf_spi.c
+index 857d6e63e..09eba804c 100644
+--- a/drivers/input/fingerprint/goodix_fod/gf_spi.c
++++ b/drivers/input/fingerprint/goodix_fod/gf_spi.c
+@@ -90,7 +90,7 @@ static int gf_regulator_init(struct gf_dev *gf_dev)
+ 		return rc;
+ 	}
+ 	/* Original Venus driver: fixed 3 V and 200 mA load vote at probe. */
+-	rc = regulator_set_voltage(gf_dev->vdd, 3000000, 3000000);
++	rc = regulator_set_voltage(gf_dev->vdd, 3000000, 3008000);
+ 	if (rc)
+ 		return rc;
+ 	rc = regulator_set_load(gf_dev->vdd, GF_VDD_ACTIVE_LOAD_UA);
+diff --git a/drivers/input/touchscreen/fts_spi/Kconfig b/drivers/input/touchscreen/fts_spi/Kconfig
+index 57f37d96c..af8dbfa7b 100644
+--- a/drivers/input/touchscreen/fts_spi/Kconfig
++++ b/drivers/input/touchscreen/fts_spi/Kconfig
+@@ -32,3 +32,13 @@ config TOUCHSCREEN_ST_FTS_V521_SPI_K2_AUTO_UPDATE
+ 	  Automatic flash retries, CRC recovery and calibration writes are
+ 	  skipped. Raw-mode requests requiring a firmware replacement are
+ 	  rejected. Explicit maintenance interfaces remain available.
++
++config TOUCHSCREEN_ST_FTS_V521_SPI_K8_READONLY
++	bool "Odin K8 read-only FTS validation mode"
++	depends on TOUCHSCREEN_ST_FTS_V521_SPI && !TOUCHSCREEN_ST_FTS_V521_SPI_K2
++	default n
++	help
++	  Select the SALIXP 0x36:0x40 controller variant while rejecting supported
++	  firmware, flash, and lockdown programming interfaces. This is for
++	  validation boots only; it does not block undocumented behavior or writes
++	  from code outside this driver.
+diff --git a/drivers/input/touchscreen/fts_spi/fts.c b/drivers/input/touchscreen/fts_spi/fts.c
+index 445b40f8b..c4a27a8af 100644
+--- a/drivers/input/touchscreen/fts_spi/fts.c
++++ b/drivers/input/touchscreen/fts_spi/fts.c
+@@ -241,6 +241,12 @@ static ssize_t fts_fwupdate_store(struct device *dev,
+ 	char path[101];
+ 	struct fts_ts_info *info = dev_get_drvdata(dev);
+ 
++	if (IS_ENABLED(CONFIG_TOUCHSCREEN_ST_FTS_V521_SPI_K8_READONLY)) {
++		info->fwupdate_stat = -EOPNOTSUPP;
++		dev_warn(info->dev, "K8 read-only mode rejects firmware update\n");
++		return -EOPNOTSUPP;
++	}
++
+ 	/* by default(if not specified by the user) set the force = 0 and keep_cx to 1 */
+ 	mode[0] = 0;
+ 	mode[1] = 1;
+@@ -1236,12 +1242,15 @@ static ssize_t stm_fts_cmd_show(struct device *dev,
+ 	u8 *all_strbuff = NULL;
+ 	const char *limit_file_name = NULL;
+ 	struct fts_ts_info *info = dev_get_drvdata(dev);
+-
+ 	MutualSenseData compData;
+ 	SelfSenseData comData;
+ 	MutualSenseFrame frameMS;
+ 	SelfSenseFrame frameSS;
+ 
++	/* This test ABI can invoke controller programming/calibration routines. */
++	if (IS_ENABLED(CONFIG_TOUCHSCREEN_ST_FTS_V521_SPI_K8_READONLY))
++		return -EOPNOTSUPP;
++
+ 	limit_file_name = fts_get_limit(info);
+ 
+ 	if (numberParameters >= 1) {
+@@ -1650,6 +1659,9 @@ static ssize_t fts_lockdown_store(struct device *dev,
+ 	char *p = (char *)buf;
+ 	u8 *typecomand = NULL;
+ 
++	if (IS_ENABLED(CONFIG_TOUCHSCREEN_ST_FTS_V521_SPI_K8_READONLY))
++		return -EOPNOTSUPP;
++
+ 	memset(typeOfComand, 0, CMD_STR_LEN * sizeof(u32));
+ 	logError(1, "%s \n", tag);
+ 	for (n = 0; n < (count + 1) / 3; n++) {
+@@ -2700,12 +2712,13 @@ static int fts_enable_touch_raw(int en)
+ 
+ #ifdef TOUCH_THP_FW
+ 	/* A raw-mode request must not silently replace the K2 controller FW. */
+-	if (IS_ENABLED(CONFIG_TOUCHSCREEN_ST_FTS_V521_SPI_K2) &&
+-	    !IS_ENABLED(CONFIG_TOUCHSCREEN_ST_FTS_V521_SPI_K2_AUTO_UPDATE) &&
+-	    ((en && !fts_info->enable_thp_fw && fts_info->board->thp_fw_name) ||
+-	     (!en && fts_info->enable_thp_fw))) {
++	if (IS_ENABLED(CONFIG_TOUCHSCREEN_ST_FTS_V521_SPI_K8_READONLY) ||
++	    ((IS_ENABLED(CONFIG_TOUCHSCREEN_ST_FTS_V521_SPI_K2) &&
++	      !IS_ENABLED(CONFIG_TOUCHSCREEN_ST_FTS_V521_SPI_K2_AUTO_UPDATE)) &&
++	     ((en && !fts_info->enable_thp_fw && fts_info->board->thp_fw_name) ||
++	      (!en && fts_info->enable_thp_fw)))) {
+ 		dev_warn_ratelimited(fts_info->dev,
+-			"raw-mode firmware switch deferred: automatic K2 programming disabled\n");
++			"raw-mode firmware switch rejected: read-only firmware programming disabled\n");
+ 		return -EOPNOTSUPP;
+ 	}
+ 
+@@ -2837,6 +2850,9 @@ static int fts_hover_auto_tune(struct fts_ts_info *info)
+ {
+ 	int res = OK;
+ 	u8 sett[2];
++
++	if (IS_ENABLED(CONFIG_TOUCHSCREEN_ST_FTS_V521_SPI_K8_READONLY))
++		return -EOPNOTSUPP;
+ 	logError(0, "%s start...\n", tag, __func__);
+ 
+ 	fts_disableInterrupt();
+@@ -5126,8 +5142,9 @@ static int fts_fw_update(struct fts_ts_info *info, const char *fw_name, int forc
+ #endif
+ 
+ 	/* Cover both deferred work and FW_UPDATE_ON_PROBE, including CRC repair. */
+-	if (IS_ENABLED(CONFIG_TOUCHSCREEN_ST_FTS_V521_SPI_K2) &&
+-	    !IS_ENABLED(CONFIG_TOUCHSCREEN_ST_FTS_V521_SPI_K2_AUTO_UPDATE))
++	if ((IS_ENABLED(CONFIG_TOUCHSCREEN_ST_FTS_V521_SPI_K2) &&
++	     !IS_ENABLED(CONFIG_TOUCHSCREEN_ST_FTS_V521_SPI_K2_AUTO_UPDATE)) ||
++	    IS_ENABLED(CONFIG_TOUCHSCREEN_ST_FTS_V521_SPI_K8_READONLY))
+ 		return fts_fw_verify_existing(info, fw_name);
+ 
+ 	logError(1, "%s Fw Auto Update is starting... \n", tag);
+@@ -8275,6 +8292,9 @@ static ssize_t fts_selftest_write(struct file *file, const char __user *buf,
+ 	int retval = 0;
+ 	char tmp[6];
+ 
++	if (IS_ENABLED(CONFIG_TOUCHSCREEN_ST_FTS_V521_SPI_K8_READONLY))
++		return -EOPNOTSUPP;
++
+ 	if (copy_from_user(tmp, buf, count)) {
+ 		retval = -EFAULT;
+ 		goto out;
+@@ -8526,9 +8546,14 @@ static ssize_t tpdbg_write(struct file *file, const char __user *buf,
+ 			   size_t size, loff_t *ppos)
+ {
+ 	struct fts_ts_info *info = file->private_data;
+-	char *cmd = kzalloc(size + 1, GFP_KERNEL);
++	char *cmd;
+ 	int ret = size;
+ 
++	if (IS_ENABLED(CONFIG_TOUCHSCREEN_ST_FTS_V521_SPI_K8_READONLY))
++		return -EOPNOTSUPP;
++
++	cmd = kzalloc(size + 1, GFP_KERNEL);
++
+ 	if (!cmd)
+ 		return -ENOMEM;
+ 
+diff --git a/drivers/input/touchscreen/fts_spi/fts_lib/ftsCore.c b/drivers/input/touchscreen/fts_spi/fts_lib/ftsCore.c
+index 6d3317c9b..71e486711 100644
+--- a/drivers/input/touchscreen/fts_spi/fts_lib/ftsCore.c
++++ b/drivers/input/touchscreen/fts_spi/fts_lib/ftsCore.c
+@@ -417,6 +417,10 @@ int writeSysCmd(u8 sys_cmd, u8 *sett, int size)
+ 	u8 *cmd = NULL;
+ 	int ret;
+ 
++	if (IS_ENABLED(CONFIG_TOUCHSCREEN_ST_FTS_V521_SPI_K8_READONLY) &&
++	    sys_cmd == SYS_CMD_SAVE_FLASH)
++		return ERROR_OP_NOT_ALLOW;
++
+ 	cmd = (u8 *)kzalloc(sizeof(u8) * size + 2, GFP_KERNEL);
+ 	if (!cmd) {
+ 		ret = -ENOMEM;
+@@ -1061,6 +1065,9 @@ int writeLockDownInfo(u8 *data, int size, u8 lock_id)
+ 		EVT_TYPE_ERROR_LOCKDOWN_WRITE_FULL
+ 	};
+ 
++	if (IS_ENABLED(CONFIG_TOUCHSCREEN_ST_FTS_V521_SPI_K8_READONLY))
++		return ERROR_OP_NOT_ALLOW;
++
+ 	logError(0, "%s %s:enter", tag, __func__);
+ 	if (lock_id < 0x70 || lock_id > 0x77 || size <= 0
+ 	    || size > LOCKDOWN_LENGTH - 20) {
+diff --git a/drivers/input/touchscreen/fts_spi/fts_lib/ftsFlash.c b/drivers/input/touchscreen/fts_spi/fts_lib/ftsFlash.c
+index caab36a48..2cd1feffc 100644
+--- a/drivers/input/touchscreen/fts_spi/fts_lib/ftsFlash.c
++++ b/drivers/input/touchscreen/fts_spi/fts_lib/ftsFlash.c
+@@ -187,6 +187,9 @@ int flashProcedure(const char *path, int force, int keep_cx)
+ 	Firmware fw;
+ 	int res;
+ 
++	if (IS_ENABLED(CONFIG_TOUCHSCREEN_ST_FTS_V521_SPI_K8_READONLY))
++		return ERROR_FLASH_PROCEDURE | ERROR_OP_NOT_ALLOW;
++
+ 	fw.data = NULL;
+ 	logError(0, "%s Reading Fw file...\n", tag);
+ 	res = readFwFile(path, &fw, keep_cx);
+@@ -575,6 +578,9 @@ int flash_enable_uvlo_autopowerdown(void)
+ 	u8 cmd1[6] = { FTS_CMD_HW_REG_W, 0x20, 0x00, 0x00, FLASH_AUTOPOWERDOWN_ENABLE_CODE0,
+ 			FLASH_AUTOPOWERDOWN_ENABLE_CODE1 };
+ 
++	if (IS_ENABLED(CONFIG_TOUCHSCREEN_ST_FTS_V521_SPI_K8_READONLY))
++		return ERROR_FLASH_BURN_FAILED;
++
+ 	logError(0, "%s Command enable uvlo ...\n", tag);
+ 	if (fts_write(cmd, ARRAY_SIZE(cmd)) < OK) {
+ 		logError(1, "%s flash_enable_uvlo_autopowerdown: ERROR %08X\n", tag, ERROR_BUS_W);
+@@ -603,6 +609,9 @@ int flash_unlock(void)
+ 	u8 cmd1[6] = { FTS_CMD_HW_REG_W, 0x20, 0x00, 0x00, FLASH_UNLOCK_CODE2,
+ 		      FLASH_UNLOCK_CODE3 };
+ 
++	if (IS_ENABLED(CONFIG_TOUCHSCREEN_ST_FTS_V521_SPI_K8_READONLY))
++		return ERROR_FLASH_BURN_FAILED;
++
+ 	logError(0, "%s Command unlock ...\n", tag);
+ 	if (fts_write(cmd, ARRAY_SIZE(cmd)) < OK) {
+ 		logError(1, "%s flash_unlock: ERROR %08X\n", tag, ERROR_BUS_W);
+@@ -629,6 +638,9 @@ int flash_erase_unlock(void)
+ 		      0x00,
+ 		      FLASH_ERASE_UNLOCK_CODE0, FLASH_ERASE_UNLOCK_CODE1 };
+ 
++	if (IS_ENABLED(CONFIG_TOUCHSCREEN_ST_FTS_V521_SPI_K8_READONLY))
++		return ERROR_FLASH_BURN_FAILED;
++
+ 	logError(0, "%s Try to erase unlock flash...\n", tag);
+ 
+ 	logError(0, "%s Command erase unlock ...\n", tag);
+@@ -656,6 +668,9 @@ int flash_full_erase(void)
+ 	u8 cmd[6] = { FTS_CMD_HW_REG_W,	 0x20,	0x00,  0x00,
+ 		      FLASH_ERASE_CODE0, FLASH_ERASE_CODE1 };
+ 
++	if (IS_ENABLED(CONFIG_TOUCHSCREEN_ST_FTS_V521_SPI_K8_READONLY))
++		return ERROR_FLASH_BURN_FAILED;
++
+ 	if (fts_write(cmd1, ARRAY_SIZE(cmd1)) < OK) {
+ 		logError(1, "%s flash_erase_page_by_page: ERROR %08X\n", tag,
+ 			 ERROR_BUS_W);
+@@ -733,9 +748,12 @@ int flash_erase_page_by_page(ErasePage keep_cx, Firmware *fw)
+ 	u8 mask[4] = { 0 };
+ 	
+ 	u8 mask_cnt = 4;
+-	
++
+ #endif
+ 
++	if (IS_ENABLED(CONFIG_TOUCHSCREEN_ST_FTS_V521_SPI_K8_READONLY))
++		return ERROR_FLASH_BURN_FAILED;
++
+ 	if ((fw->fw_code_size == 0) || (fw->panel_config_size == 0) || (fw->cx_area_size == 0) || (fw->fw_config_size == 0))
+ 	{
+ 		logError(0, "%s using default page addresses!\n", tag);
+@@ -838,6 +856,9 @@ int start_flash_dma(void)
+ 		      0x6B, 0x00, 0x40, 0x42, 0x0F, 0x00, 0x00,	FLASH_DMA_CODE1 };
+ #endif
+ 
++	if (IS_ENABLED(CONFIG_TOUCHSCREEN_ST_FTS_V521_SPI_K8_READONLY))
++		return ERROR_FLASH_BURN_FAILED;
++
+ 	/* write the command to erase the flash */
+ 
+ 	logError(0, "%s Command flash DMA ...\n", tag);
+@@ -883,6 +904,9 @@ int fillFlash(u32 address, u8 *data, int size)
+ 	u8 *buff = NULL;
+ 	u8 buff2[12] = { 0 };
+ 
++	if (IS_ENABLED(CONFIG_TOUCHSCREEN_ST_FTS_V521_SPI_K8_READONLY))
++		return ERROR_FLASH_BURN_FAILED;
++
+ 
+ 	buff = (u8 *)kmalloc((DMA_CHUNK + 5) * sizeof(u8), GFP_KERNEL);
+ 	if (buff == NULL) {
+@@ -1018,6 +1042,9 @@ int flash_burn(Firmware fw, int force_burn, int keep_cx)
+ {
+ 	int res;
+ 
++	if (IS_ENABLED(CONFIG_TOUCHSCREEN_ST_FTS_V521_SPI_K8_READONLY))
++		return ERROR_FLASH_BURN_FAILED;
++
+ 	if (!force_burn) {
+ 		for (res = EXTERNAL_RELEASE_INFO_SIZE - 1; res >= 0; res--)
+ 			if (fw.externalRelease[res] !=
+diff --git a/drivers/input/touchscreen/fts_spi/fts_proc.c b/drivers/input/touchscreen/fts_spi/fts_proc.c
+index d374d1518..813507330 100644
+--- a/drivers/input/touchscreen/fts_spi/fts_proc.c
++++ b/drivers/input/touchscreen/fts_spi/fts_proc.c
+@@ -342,15 +342,17 @@ static ssize_t fts_driver_test_write(struct file *file, const char __user *buf,
+ 	SelfSenseData comData;
+ 	TotMutualSenseData totCompData;
+ 	TotSelfSenseData totComData;
+-
+ 	u64 address;
+ 	u16 fw_version = 0;
+ 	u16 config_id = 0;
+-
+ 	Firmware fw;
+ 	LimitFile lim;
+-
+ 	const char *limit_file_name = NULL;
++
++	/* This ABI accepts arbitrary controller command bytes, including NVM ops. */
++	if (IS_ENABLED(CONFIG_TOUCHSCREEN_ST_FTS_V521_SPI_K8_READONLY))
++		return -EOPNOTSUPP;
++
+ 	limit_file_name = fts_get_limit(info);
+ 
+ 	mess.dummy = 0;
+diff --git a/drivers/iommu/Makefile b/drivers/iommu/Makefile
+index dd469f7e7..186679cea 100644
+--- a/drivers/iommu/Makefile
++++ b/drivers/iommu/Makefile
+@@ -40,7 +40,7 @@ obj-$(CONFIG_PKVM_PVIOMMU) += pkvm-pviommu.o
+ ifeq ($(CONFIG_ARCH_LAHAINA),y)
+ obj-$(CONFIG_QCOM_LAZY_MAPPING) += msm_dma_iommu_mapping.o
+ obj-$(CONFIG_IOMMU_IO_PGTABLE_FAST) += io-pgtable-fast.o dma-mapping-fast.o
+-ifeq ($(CONFIG_MACH_XIAOMI_VENUS),y)
++ifneq ($(filter y,$(CONFIG_MACH_XIAOMI_VENUS) $(CONFIG_MACH_XIAOMI_ODIN)),)
+ obj-$(CONFIG_ARM_SMMU) += qcom-arm-smmu-mod.o
+ qcom-arm-smmu-mod-objs += arm-smmu.o arm-smmu-impl.o arm-smmu-qcom.o arm-smmu-debug.o
+ qcom-arm-smmu-mod-y += qcom-io-pgtable.o
+diff --git a/drivers/iommu/arm/Makefile b/drivers/iommu/arm/Makefile
+index eecdf4829..41a47f1dc 100644
+--- a/drivers/iommu/arm/Makefile
++++ b/drivers/iommu/arm/Makefile
+@@ -1,6 +1,6 @@
+ # SPDX-License-Identifier: GPL-2.0
+ # Venus uses the Qualcomm v500 implementation with vendor context-bank DT nodes.
+-ifneq ($(CONFIG_MACH_XIAOMI_VENUS),y)
++ifeq ($(filter y,$(CONFIG_MACH_XIAOMI_VENUS) $(CONFIG_MACH_XIAOMI_ODIN)),)
+ obj-y += arm-smmu/
+ endif
+ obj-y += arm-smmu-v3/
+diff --git a/drivers/iommu/dma-iommu.c b/drivers/iommu/dma-iommu.c
+index f8d8fad9c..c5cd186c5 100644
+--- a/drivers/iommu/dma-iommu.c
++++ b/drivers/iommu/dma-iommu.c
+@@ -60,7 +60,7 @@ struct iommu_dma_options {
+ int dma_info_to_prot(enum dma_data_direction dir, bool coherent, unsigned long attrs);
+ int iommu_dma_finalise_sg(struct device *dev, struct scatterlist *sg, int nents, dma_addr_t dma_addr);
+ void iommu_dma_invalidate_sg(struct scatterlist *sg, int nents);
+-#ifdef CONFIG_MACH_XIAOMI_VENUS
++#if defined(CONFIG_MACH_XIAOMI_VENUS) || defined(CONFIG_MACH_XIAOMI_ODIN)
+ #include <linux/dma-mapping-fast.h>
+ int iommu_dma_reserve_iova(struct device *dev, dma_addr_t base, u64 size);
+ int iommu_dma_enable_best_fit_algo(struct device *dev);
+@@ -751,7 +751,7 @@ int dma_info_to_prot(enum dma_data_direction dir, bool coherent,
+ 	if (attrs & DMA_ATTR_PRIVILEGED)
+ 		prot |= IOMMU_PRIV;
+ 
+-#ifdef CONFIG_MACH_XIAOMI_VENUS
++#if defined(CONFIG_MACH_XIAOMI_VENUS) || defined(CONFIG_MACH_XIAOMI_ODIN)
+ 	if (!(attrs & DMA_ATTR_EXEC_MAPPING))
+ 		prot |= IOMMU_NOEXEC;
+ 	if (attrs & DMA_ATTR_IOMMU_USE_UPSTREAM_HINT)
+@@ -839,7 +839,7 @@ static void iommu_dma_free_iova(struct iommu_domain *domain, dma_addr_t iova,
+ 	trace_android_vh_iommu_iovad_free_iova(iovad, iova, size);
+ }
+ 
+-#ifdef CONFIG_MACH_XIAOMI_VENUS
++#if defined(CONFIG_MACH_XIAOMI_VENUS) || defined(CONFIG_MACH_XIAOMI_ODIN)
+ static struct iova_domain *iommu_dma_dev_iovad(struct device *dev)
+ {
+ 	struct iommu_domain *domain = iommu_get_domain_for_dev(dev);
+diff --git a/drivers/media/v4l2-core/v4l2-dev.c b/drivers/media/v4l2-core/v4l2-dev.c
+index 7b8d78d3b..833278526 100644
+--- a/drivers/media/v4l2-core/v4l2-dev.c
++++ b/drivers/media/v4l2-core/v4l2-dev.c
+@@ -579,7 +579,7 @@ static void determine_valid_ioctls(struct video_device *vdev)
+ 	   and that can't be tested here. If the bit for these control ioctls
+ 	   is set, then the ioctl is valid. But if it is 0, then it can still
+ 	   be valid if the filehandle passed the control handler. */
+-#ifdef CONFIG_MACH_XIAOMI_VENUS
++#if defined(CONFIG_MACH_XIAOMI_VENUS) || defined(CONFIG_MACH_XIAOMI_ODIN)
+ 	if (ops->vidioc_queryctrl)
+ 		__set_bit(_IOC_NR(VIDIOC_QUERYCTRL), valid_ioctls);
+ 	if (ops->vidioc_g_ctrl)
+diff --git a/drivers/media/v4l2-core/v4l2-ioctl.c b/drivers/media/v4l2-core/v4l2-ioctl.c
+index d2ba89467..deaee5b50 100644
+--- a/drivers/media/v4l2-core/v4l2-ioctl.c
++++ b/drivers/media/v4l2-core/v4l2-ioctl.c
+@@ -2302,7 +2302,7 @@ static int v4l_queryctrl(const struct v4l2_ioctl_ops *ops, struct file *file,
+ 		return v4l2_queryctrl(vfh->ctrl_handler, p);
+ 	if (vfd->ctrl_handler)
+ 		return v4l2_queryctrl(vfd->ctrl_handler, p);
+-#ifdef CONFIG_MACH_XIAOMI_VENUS
++#if defined(CONFIG_MACH_XIAOMI_VENUS) || defined(CONFIG_MACH_XIAOMI_ODIN)
+ 	if (ops->vidioc_queryctrl)
+ 		return ops->vidioc_queryctrl(file, file->private_data, p);
+ #endif
+@@ -2363,7 +2363,7 @@ static int v4l_g_ctrl(const struct v4l2_ioctl_ops *ops, struct file *file,
+ 		return v4l2_g_ctrl(vfh->ctrl_handler, p);
+ 	if (vfd->ctrl_handler)
+ 		return v4l2_g_ctrl(vfd->ctrl_handler, p);
+-#ifdef CONFIG_MACH_XIAOMI_VENUS
++#if defined(CONFIG_MACH_XIAOMI_VENUS) || defined(CONFIG_MACH_XIAOMI_ODIN)
+ 	if (ops->vidioc_g_ctrl)
+ 		return ops->vidioc_g_ctrl(file, file->private_data, p);
+ #endif
+@@ -2399,7 +2399,7 @@ static int v4l_s_ctrl(const struct v4l2_ioctl_ops *ops, struct file *file,
+ 		return v4l2_s_ctrl(vfh, vfh->ctrl_handler, p);
+ 	if (vfd->ctrl_handler)
+ 		return v4l2_s_ctrl(NULL, vfd->ctrl_handler, p);
+-#ifdef CONFIG_MACH_XIAOMI_VENUS
++#if defined(CONFIG_MACH_XIAOMI_VENUS) || defined(CONFIG_MACH_XIAOMI_ODIN)
+ 	if (ops->vidioc_s_ctrl)
+ 		return ops->vidioc_s_ctrl(file, file->private_data, p);
+ #endif
+diff --git a/drivers/power/supply/qti_battery_charger_venus.c b/drivers/power/supply/qti_battery_charger_venus.c
+index 96a5bf8ba..81d5b9ed1 100644
+--- a/drivers/power/supply/qti_battery_charger_venus.c
++++ b/drivers/power/supply/qti_battery_charger_venus.c
+@@ -4505,7 +4505,7 @@ static ssize_t last_node_store(const struct class *c,
+ }
+ static CLASS_ATTR_RW(last_node);
+ 
+-#ifdef CONFIG_QTI_THERMAL
++#if defined(CONFIG_QTI_THERMAL) && defined(CONFIG_MACH_XIAOMI_VENUS)
+ static ssize_t board_sensor_temp_show(const struct class *c,
+ 		const struct class_attribute *attr, char *buf)
+ {
+@@ -4524,7 +4524,7 @@ static struct attribute *battery_class_attrs[] = {
+ 	&class_attr_resistance.attr,
+ 	&class_attr_charge_counter.attr,
+ 	&class_attr_charge_full_design.attr,
+-#ifdef CONFIG_QTI_THERMAL
++#if defined(CONFIG_QTI_THERMAL) && defined(CONFIG_MACH_XIAOMI_VENUS)
+ 	&class_attr_board_sensor_temp.attr,
+ #endif
+ 	&class_attr_moisture_detection_status.attr,
+diff --git a/drivers/soc/qcom/Kconfig b/drivers/soc/qcom/Kconfig
+index ce874a169..e0a6171af 100644
+--- a/drivers/soc/qcom/Kconfig
++++ b/drivers/soc/qcom/Kconfig
+@@ -324,6 +324,13 @@ config MACH_XIAOMI_VENUS
+ 	help
+ 	  Enable device-specific integration for the Xiaomi Mi 11 (venus).
+ 
++config MACH_XIAOMI_ODIN
++	bool "Xiaomi MIX 4 (Odin) platform"
++	depends on MACH_XIAOMI && ARCH_LAHAINA
++	help
++	  Enable device-specific integration for the Xiaomi MIX 4 (Odin).
++
++
+ config MINIDUMP_MAX_ENTRIES
+ 	int "Minidump Maximum num of entries"
+ 	default 200
+diff --git a/drivers/soc/qcom/Makefile b/drivers/soc/qcom/Makefile
+index ef6ab2f14..0fb792334 100644
+--- a/drivers/soc/qcom/Makefile
++++ b/drivers/soc/qcom/Makefile
+@@ -21,7 +21,7 @@ qmi_helpers-y	+= qmi_encdec.o qmi_interface.o
+ obj-$(CONFIG_QCOM_RAMP_CTRL)	+= ramp_controller.o
+ obj-$(CONFIG_QCOM_RMTFS_MEM)	+= rmtfs_mem.o
+ obj-$(CONFIG_QCOM_RPM_MASTER_STATS)	+= rpm_master_stats.o
+-ifeq ($(CONFIG_MACH_XIAOMI_VENUS),y)
++ifneq ($(filter y,$(CONFIG_MACH_XIAOMI_VENUS) $(CONFIG_MACH_XIAOMI_ODIN)),)
+ obj-$(CONFIG_QCOM_RPMH) += lahaina-rpmh/
+ else
+ obj-$(CONFIG_QCOM_RPMH)		+= qcom_rpmh.o
+diff --git a/drivers/soc/qcom/socinfo.c b/drivers/soc/qcom/socinfo.c
+index 51caaf730..2602184b8 100644
+--- a/drivers/soc/qcom/socinfo.c
++++ b/drivers/soc/qcom/socinfo.c
+@@ -785,7 +785,7 @@ static void socinfo_debugfs_init(struct qcom_socinfo *qcom_socinfo,
+ static void socinfo_debugfs_exit(struct qcom_socinfo *qcom_socinfo) {  }
+ #endif /* CONFIG_DEBUG_FS */
+ 
+-#ifdef CONFIG_MACH_XIAOMI_VENUS
++#if defined(CONFIG_MACH_XIAOMI_VENUS) || defined(CONFIG_MACH_XIAOMI_ODIN)
+ u32 socinfo_get_serial_number(void)
+ {
+ 	const struct socinfo *info;
+diff --git a/drivers/spmi/spmi-pmic-arb.c b/drivers/spmi/spmi-pmic-arb.c
+index 6358bd9c5..f18f09bc5 100644
+--- a/drivers/spmi/spmi-pmic-arb.c
++++ b/drivers/spmi/spmi-pmic-arb.c
+@@ -1656,7 +1656,7 @@ static const struct pmic_arb_ver_ops pmic_arb_v7 = {
+ 	.apid_owner		= pmic_arb_apid_owner_v7,
+ };
+ 
+-#ifdef CONFIG_MACH_XIAOMI_VENUS
++#if defined(CONFIG_MACH_XIAOMI_VENUS) || defined(CONFIG_MACH_XIAOMI_ODIN)
+ int spmi_pmic_arb_map_address(const struct device *dev, u32 address,
+ 			      struct resource *result)
+ {
+diff --git a/drivers/staging/qca-wifi-host-cmn/hif/src/ce/ce_main.c b/drivers/staging/qca-wifi-host-cmn/hif/src/ce/ce_main.c
+index 14f4f978f..895c1bd94 100644
+--- a/drivers/staging/qca-wifi-host-cmn/hif/src/ce/ce_main.c
++++ b/drivers/staging/qca-wifi-host-cmn/hif/src/ce/ce_main.c
+@@ -2227,7 +2227,7 @@ hif_send_head(struct hif_opaque_softc *hif_ctx,
+ 
+ 	if (qdf_unlikely(!ce_hdl)) {
+ 		hif_err("CE handle is null");
+-		return A_ERROR;
++		return QDF_STATUS_E_FAILURE;
+ 	}
+ 
+ 	QDF_NBUF_UPDATE_TX_PKT_COUNT(nbuf, QDF_NBUF_TX_PKT_HIF);
+diff --git a/drivers/staging/qca-wifi-host-cmn/umac/cmn_services/obj_mgr/src/wlan_objmgr_debug.c b/drivers/staging/qca-wifi-host-cmn/umac/cmn_services/obj_mgr/src/wlan_objmgr_debug.c
+index 11396e070..a3e14a678 100644
+--- a/drivers/staging/qca-wifi-host-cmn/umac/cmn_services/obj_mgr/src/wlan_objmgr_debug.c
++++ b/drivers/staging/qca-wifi-host-cmn/umac/cmn_services/obj_mgr/src/wlan_objmgr_debug.c
+@@ -216,15 +216,19 @@ static bool wlan_objmgr_del_obj_match(union wlan_objmgr_del_obj *obj,
+ 	case WLAN_PSOC_OP:
+ 		if (del_obj->obj_psoc == obj->obj_psoc)
+ 			return true;
++		fallthrough;
+ 	case WLAN_PDEV_OP:
+ 		if (del_obj->obj_pdev == obj->obj_pdev)
+ 			return true;
++		fallthrough;
+ 	case WLAN_VDEV_OP:
+ 		if (del_obj->obj_vdev == obj->obj_vdev)
+ 			return true;
++		fallthrough;
+ 	case WLAN_PEER_OP:
+ 		if (del_obj->obj_peer == obj->obj_peer)
+ 			return true;
++		fallthrough;
+ 	default:
+ 		return false;
+ 	}
+diff --git a/drivers/thermal/Makefile b/drivers/thermal/Makefile
+index c3e70ea4f..0a8bbe13a 100644
+--- a/drivers/thermal/Makefile
++++ b/drivers/thermal/Makefile
+@@ -70,10 +70,12 @@ obj-$(CONFIG_LOONGSON2_THERMAL)	+= loongson2_thermal.o
+ obj-$(CONFIG_THERMAL_CORE_TESTING)	+= testing/
+ 
+ ifeq ($(CONFIG_ARCH_LAHAINA),y)
+-ifeq ($(CONFIG_MACH_XIAOMI_VENUS),y)
++ifneq ($(filter y,$(CONFIG_MACH_XIAOMI_VENUS) $(CONFIG_MACH_XIAOMI_ODIN)),)
+ thermal_sys-$(CONFIG_THERMAL_OF) += thermal_venus.o
+ endif
++ifneq ($(filter y,$(CONFIG_MACH_XIAOMI_VENUS) $(CONFIG_MACH_XIAOMI_ODIN)),)
+ obj-$(CONFIG_QTI_THERMAL) += mi_thermal_message.o
++endif
+ obj-$(CONFIG_MI_THERMAL_INTERFACE) += mi_thermal_interface.o
+ obj-$(CONFIG_THERMAL_TSENS) += msm-tsens-driver.o
+ msm-tsens-driver-objs += msm-tsens.o tsens2xxx.o tsens-dbg.o tsens-mtc.o tsens1xxx.o tsens-calib.o
+diff --git a/drivers/thermal/thermal_core.c b/drivers/thermal/thermal_core.c
+index 29539455e..bc293cbd6 100644
+--- a/drivers/thermal/thermal_core.c
++++ b/drivers/thermal/thermal_core.c
+@@ -723,7 +723,7 @@ void thermal_zone_device_update(struct thermal_zone_device *tz,
+ }
+ EXPORT_SYMBOL_GPL(thermal_zone_device_update);
+ 
+-#ifdef CONFIG_MACH_XIAOMI_VENUS
++#if defined(CONFIG_MACH_XIAOMI_VENUS) || defined(CONFIG_MACH_XIAOMI_ODIN)
+ void venus_thermal_update_sample(struct thermal_zone_device *tz, int sample)
+ {
+ 	guard(thermal_zone)(tz);
+@@ -1021,7 +1021,7 @@ static void thermal_release(struct device *dev)
+ 
+ static struct class *thermal_class;
+ 
+-#ifdef CONFIG_MACH_XIAOMI_VENUS
++#if defined(CONFIG_MACH_XIAOMI_VENUS) || defined(CONFIG_MACH_XIAOMI_ODIN)
+ const struct class *venus_thermal_class(void)
+ {
+ 	return thermal_class;
+diff --git a/drivers/thermal/thermal_core.h b/drivers/thermal/thermal_core.h
+index 8d611036a..65ecf1728 100644
+--- a/drivers/thermal/thermal_core.h
++++ b/drivers/thermal/thermal_core.h
+@@ -279,12 +279,13 @@ void thermal_zone_set_trips(struct thermal_zone_device *tz, int low, int high);
+ struct thermal_zone_device *thermal_of_register_node(struct device_node *np,
+ 		void *data, const struct thermal_zone_device_ops *ops,
+ 		const char *governor_name);
+-#ifdef CONFIG_MACH_XIAOMI_VENUS
++#if defined(CONFIG_MACH_XIAOMI_VENUS) || defined(CONFIG_MACH_XIAOMI_ODIN)
+ extern struct device *thermal_message_dev;
+ const struct class *venus_thermal_class(void);
+ void venus_thermal_update_sample(struct thermal_zone_device *tz, int sample);
+ #endif
+ 
++
+ int thermal_zone_trip_id(const struct thermal_zone_device *tz,
+ 			 const struct thermal_trip *trip);
+ int __thermal_zone_get_temp(struct thermal_zone_device *tz, int *temp);
+diff --git a/drivers/usb/dwc3/Makefile b/drivers/usb/dwc3/Makefile
+index e2bf665a8..d14e4b850 100644
+--- a/drivers/usb/dwc3/Makefile
++++ b/drivers/usb/dwc3/Makefile
+@@ -60,6 +60,8 @@ obj-$(CONFIG_USB_DWC3_RTK)		+= dwc3-rtk.o
+ obj-$(CONFIG_USB_DWC3_GENERIC_PLAT)	+= dwc3-generic-plat.o
+ 
+ ifeq ($(CONFIG_ARCH_LAHAINA),y)
++ifeq ($(CONFIG_MACH_XIAOMI_VENUS),y)
+ dwc3-y += debug_ipc.o
++endif
+ obj-$(CONFIG_USB_DWC3_MSM) += dwc3-msm.o
+ endif
+diff --git a/drivers/usb/dwc3/debug.h b/drivers/usb/dwc3/debug.h
+index dd1cd1a0a..8ea346d2e 100644
+--- a/drivers/usb/dwc3/debug.h
++++ b/drivers/usb/dwc3/debug.h
+@@ -12,12 +12,15 @@
+ #define __DWC3_DEBUG_H
+ 
+ #include "core.h"
++#ifdef CONFIG_MACH_XIAOMI_VENUS
+ #include <linux/ipc_logging.h>
++#endif
+ 
+ /*
+  * NOTE: Make sure to have dwc as local variable in function before using
+  * below macros.
+  */
++#ifdef CONFIG_MACH_XIAOMI_VENUS
+ #define dbg_event(ep_num, name, status) \
+ 	dwc3_dbg_print(dwc, ep_num, name, status, "")
+ 
+@@ -49,8 +52,21 @@
+ 	dwc3_dbg_dma_map(dwc, ep_num, req)
+ 
+ #define dbg_log_string(fmt, ...) \
+-	ipc_log_string(dwc->dwc_ipc_log_ctxt,\
++	ipc_log_string(dwc->dwc_ipc_log_ctxt, \
+ 			"%s: " fmt, __func__, ##__VA_ARGS__)
++#else
++#define dbg_event(ep_num, name, status) do { } while (0)
++#define dbg_print(ep_num, name, status, extra) do { } while (0)
++#define dbg_print_reg(name, reg) do { } while (0)
++#define dbg_done(ep_num, count, status) do { } while (0)
++#define dbg_queue(ep_num, req, status) do { } while (0)
++#define dbg_setup(ep_num, req) do { } while (0)
++#define dbg_ep_queue(ep_num, req) do { } while (0)
++#define dbg_ep_dequeue(ep_num, req) do { } while (0)
++#define dbg_ep_unmap(ep_num, req) do { } while (0)
++#define dbg_ep_map(ep_num, req) do { } while (0)
++#define dbg_log_string(fmt, ...) do { } while (0)
++#endif
+ 
+ /**
+  * dwc3_gadget_ep_cmd_string - returns endpoint command string
+@@ -260,10 +276,6 @@ static inline const char *dwc3_gadget_event_string(char *str, size_t size,
+ 		snprintf(str, size, "WakeUp [%s]",
+ 				dwc3_gadget_link_string(state));
+ 		break;
+-	case DWC3_DEVICE_EVENT_EOPF:
+-		snprintf(str, size, "End-Of-Frame [%s]",
+-				dwc3_gadget_link_string(state));
+-		break;
+ 	case DWC3_DEVICE_EVENT_SOF:
+ 		snprintf(str, size, "Start-Of-Frame [%s]",
+ 				dwc3_gadget_link_string(state));
+@@ -392,8 +404,6 @@ static inline const char *dwc3_gadget_event_type_string(u8 event)
+ 		return "Wake-Up";
+ 	case DWC3_DEVICE_EVENT_HIBER_REQ:
+ 		return "Hibernation";
+-	case DWC3_DEVICE_EVENT_EOPF:
+-		return "End of Periodic Frame";
+ 	case DWC3_DEVICE_EVENT_SOF:
+ 		return "Start of Frame";
+ 	case DWC3_DEVICE_EVENT_ERRATIC_ERROR:
+@@ -471,11 +481,14 @@ void dwc3_dbg_dma_unmap(struct dwc3 *dwc, u8 ep_num,
+ 
+ #ifdef CONFIG_DEBUG_FS
+ extern void dwc3_debugfs_create_endpoint_dir(struct dwc3_ep *dep);
++extern void dwc3_debugfs_remove_endpoint_dir(struct dwc3_ep *dep);
+ extern void dwc3_debugfs_init(struct dwc3 *);
+ extern void dwc3_debugfs_exit(struct dwc3 *);
+ #else
+ static inline void dwc3_debugfs_create_endpoint_dir(struct dwc3_ep *dep)
+ {  }
++static inline void dwc3_debugfs_remove_endpoint_dir(struct dwc3_ep *dep)
++{  }
+ static inline void dwc3_debugfs_init(struct dwc3 *d)
+ {  }
+ static inline void dwc3_debugfs_exit(struct dwc3 *d)
+diff --git a/drivers/usb/dwc3/trace.h b/drivers/usb/dwc3/trace.h
+index 0f2c7f322..fb515a23c 100644
+--- a/drivers/usb/dwc3/trace.h
++++ b/drivers/usb/dwc3/trace.h
+@@ -46,6 +46,18 @@ DEFINE_EVENT(dwc3_log_io, dwc3_writel,
+ 	TP_ARGS(base, offset, value)
+ );
+ 
++TRACE_EVENT(dwc3_set_prtcap,
++	TP_PROTO(u32 mode),
++	TP_ARGS(mode),
++	TP_STRUCT__entry(
++		__field(u32, mode)
++	),
++	TP_fast_assign(
++		__entry->mode = mode;
++	),
++	TP_printk("mode %u", __entry->mode)
++);
++
+ DECLARE_EVENT_CLASS(dwc3_log_event,
+ 	TP_PROTO(u32 event, struct dwc3 *dwc),
+ 	TP_ARGS(event, dwc),
+diff --git a/include/drm/drm_drv.h b/include/drm/drm_drv.h
+index 6ff925794..b2387ac3c 100644
+--- a/include/drm/drm_drv.h
++++ b/include/drm/drm_drv.h
+@@ -179,7 +179,7 @@ enum drm_driver_feature {
+  * structure for GEM drivers.
+  */
+ struct drm_driver {
+-#ifdef CONFIG_MACH_XIAOMI_VENUS
++#if defined(CONFIG_MACH_XIAOMI_VENUS) || defined(CONFIG_MACH_XIAOMI_ODIN)
+ 	void (*lastclose)(struct drm_device *dev);
+ #endif
+ 	/**
+diff --git a/include/drm/drm_mode_config.h b/include/drm/drm_mode_config.h
+index 7fc3a816a..608785aed 100644
+--- a/include/drm/drm_mode_config.h
++++ b/include/drm/drm_mode_config.h
+@@ -45,7 +45,7 @@ struct drm_display_mode;
+  * involve drivers.
+  */
+ struct drm_mode_config_funcs {
+-#ifdef CONFIG_MACH_XIAOMI_VENUS
++#if defined(CONFIG_MACH_XIAOMI_VENUS) || defined(CONFIG_MACH_XIAOMI_ODIN)
+ 	void (*output_poll_changed)(struct drm_device *dev);
+ #endif
+ 	/**
+diff --git a/include/drm/drm_panel.h b/include/drm/drm_panel.h
+index aaf7ba02d..177aefd87 100644
+--- a/include/drm/drm_panel.h
++++ b/include/drm/drm_panel.h
+@@ -30,7 +30,7 @@
+ #include <linux/mutex.h>
+ #include <linux/kref.h>
+ 
+-#ifdef CONFIG_MACH_XIAOMI_VENUS
++#if defined(CONFIG_MACH_XIAOMI_VENUS) || defined(CONFIG_MACH_XIAOMI_ODIN)
+ #include <linux/notifier.h>
+ 
+ /* Qualcomm display/TS coordination, retained from the Venus OEM BSP. */
+@@ -313,12 +313,12 @@ struct drm_panel {
+ 	 * @refcount: reference count of users referencing this panel.
+ 	 */
+ 	struct kref refcount;
+-#ifdef CONFIG_MACH_XIAOMI_VENUS
++#if defined(CONFIG_MACH_XIAOMI_VENUS) || defined(CONFIG_MACH_XIAOMI_ODIN)
+ 	struct blocking_notifier_head nh;
+ #endif
+ };
+ 
+-#ifdef CONFIG_MACH_XIAOMI_VENUS
++#if defined(CONFIG_MACH_XIAOMI_VENUS) || defined(CONFIG_MACH_XIAOMI_ODIN)
+ int drm_panel_notifier_register(struct drm_panel *panel,
+                                 struct notifier_block *nb);
+ int drm_panel_notifier_unregister(struct drm_panel *panel,
+diff --git a/include/linux/dma-fence.h b/include/linux/dma-fence.h
+index ef65c4bc5..8bde425d9 100644
+--- a/include/linux/dma-fence.h
++++ b/include/linux/dma-fence.h
+@@ -251,7 +251,7 @@ struct dma_fence_ops {
+ 	 * This callback is optional.
+ 	 */
+ 	void (*set_deadline)(struct dma_fence *fence, ktime_t deadline);
+-#ifdef CONFIG_MACH_XIAOMI_VENUS
++#if defined(CONFIG_MACH_XIAOMI_VENUS) || defined(CONFIG_MACH_XIAOMI_ODIN)
+ 	/* KGSL and SDE include vendor timeline values in sync diagnostics. */
+ 	void (*fence_value_str)(struct dma_fence *fence, char *str, int size);
+ 	void (*timeline_value_str)(struct dma_fence *fence, char *str, int size);
+diff --git a/include/linux/haven/hh_msgq.h b/include/linux/haven/hh_msgq.h
+index 9944055c0..689643cb3 100644
+--- a/include/linux/haven/hh_msgq.h
++++ b/include/linux/haven/hh_msgq.h
+@@ -48,7 +48,7 @@ static inline void *hh_msgq_register(enum hh_msgq_label label)
+ 
+ static inline int hh_msgq_unregister(void *msgq_client_desc)
+ {
+-	return ERR_PTR(-ENODEV);
++	return -ENODEV;
+ }
+ 
+ static inline int hh_msgq_send(void *msgq_client_desc,
+diff --git a/include/linux/input/qpnp-power-on.h b/include/linux/input/qpnp-power-on.h
+index c5cd6812c..3535e7455 100644
+--- a/include/linux/input/qpnp-power-on.h
++++ b/include/linux/input/qpnp-power-on.h
+@@ -89,7 +89,7 @@ static inline int qpnp_pon_trigger_config(enum pon_trigger_source pon_src,
+ 	return -ENODEV;
+ }
+ 
+-int qpnp_pon_wd_config(bool enable)
++static inline int qpnp_pon_wd_config(bool enable)
+ {
+ 	return -ENODEV;
+ }
+diff --git a/include/linux/thermal.h b/include/linux/thermal.h
+index 43ec4267a..8d4884cf6 100644
+--- a/include/linux/thermal.h
++++ b/include/linux/thermal.h
+@@ -96,8 +96,11 @@ struct cooling_spec {
+ 	unsigned int weight;	/* Cooling device weight */
+ };
+ 
+-#ifdef CONFIG_MACH_XIAOMI_VENUS
++#if defined(CONFIG_MACH_XIAOMI_VENUS) || defined(CONFIG_MACH_XIAOMI_ODIN)
+ int thermal_message_get_board_temp(int *temp);
++#endif
++
++#if defined(CONFIG_MACH_XIAOMI_VENUS) || defined(CONFIG_MACH_XIAOMI_ODIN)
+ /* Lahaina reports a single physical sensor to one or more named zones. */
+ struct thermal_zone_of_device_ops {
+ 	int (*get_temp)(void *data, int *temp);
+@@ -292,7 +295,7 @@ devm_thermal_of_cooling_device_register(struct device *dev,
+ 				struct device_node *np,
+ 				const char *type, void *devdata,
+ 				const struct thermal_cooling_device_ops *ops);
+-#ifdef CONFIG_MACH_XIAOMI_VENUS
++#if defined(CONFIG_MACH_XIAOMI_VENUS) || defined(CONFIG_MACH_XIAOMI_ODIN)
+ void thermal_cdev_update(struct thermal_cooling_device *cdev);
+ #endif
+ void thermal_cooling_device_update(struct thermal_cooling_device *);
+diff --git a/include/media/v4l2-ioctl.h b/include/media/v4l2-ioctl.h
+index 074b40b8c..5614fd6db 100644
+--- a/include/media/v4l2-ioctl.h
++++ b/include/media/v4l2-ioctl.h
+@@ -577,7 +577,7 @@ struct v4l2_ioctl_ops {
+ 	/* For other private ioctls */
+ 	long (*vidioc_default)(struct file *file, void *priv,
+ 			       bool valid_prio, unsigned int cmd, void *arg);
+-#ifdef CONFIG_MACH_XIAOMI_VENUS
++#if defined(CONFIG_MACH_XIAOMI_VENUS) || defined(CONFIG_MACH_XIAOMI_ODIN)
+ 	int (*vidioc_queryctrl)(struct file *, void *, struct v4l2_queryctrl *);
+ 	int (*vidioc_g_ctrl)(struct file *, void *, struct v4l2_control *);
+ 	int (*vidioc_s_ctrl)(struct file *, void *, struct v4l2_control *);
+diff --git a/include/sound/jack.h b/include/sound/jack.h
+index 6fd18b02d..07dd9d224 100644
+--- a/include/sound/jack.h
++++ b/include/sound/jack.h
+@@ -45,7 +45,7 @@ enum snd_jack_types {
+ 	SND_JACK_VIDEOOUT	= 0x0010,
+ 	SND_JACK_AVOUT		= SND_JACK_LINEOUT | SND_JACK_VIDEOOUT,
+ 	SND_JACK_LINEIN		= 0x0020,
+-#ifdef CONFIG_MACH_XIAOMI_VENUS
++#if defined(CONFIG_MACH_XIAOMI_VENUS) || defined(CONFIG_MACH_XIAOMI_ODIN)
+ 	SND_JACK_OC_HPHL	= 0x0040,
+ 	SND_JACK_OC_HPHR	= 0x0080,
+ 	SND_JACK_UNSUPPORTED	= 0x0100,
+diff --git a/include/sound/soc-dai.h b/include/sound/soc-dai.h
+index c9cfc1bbe..8d2cc2095 100644
+--- a/include/sound/soc-dai.h
++++ b/include/sound/soc-dai.h
+@@ -401,7 +401,7 @@ struct snd_soc_cdai_ops {
+  * interface.
+  */
+ struct snd_soc_dai_driver {
+-#ifdef CONFIG_MACH_XIAOMI_VENUS
++#if defined(CONFIG_MACH_XIAOMI_VENUS) || defined(CONFIG_MACH_XIAOMI_ODIN)
+ 	int (*probe)(struct snd_soc_dai *dai);
+ 	int (*remove)(struct snd_soc_dai *dai);
+ 	int (*compress_new)(struct snd_soc_pcm_runtime *rtd, int num);
+diff --git a/include/sound/soc.h b/include/sound/soc.h
+index 110a7c30b..880082032 100644
+--- a/include/sound/soc.h
++++ b/include/sound/soc.h
+@@ -252,7 +252,7 @@ struct platform_device;
+ 	.get = xhandler_get, .put = xhandler_put, \
+ 	.private_value = SOC_DOUBLE_R_VALUE(reg_left, reg_right, xshift, \
+ 					    0, xmax, xinvert) }
+-#ifdef CONFIG_MACH_XIAOMI_VENUS
++#if defined(CONFIG_MACH_XIAOMI_VENUS) || defined(CONFIG_MACH_XIAOMI_ODIN)
+ #define SOC_SINGLE_MULTI_EXT(xname, xreg, xshift, xmax, xinvert, xcount,\
+ 	xhandler_get, xhandler_put) \
+ {	.iface = SNDRV_CTL_ELEM_IFACE_MIXER, .name = xname, \
+@@ -615,7 +615,7 @@ enum snd_soc_trigger_order {
+ /* SoC PCM stream information */
+ struct snd_soc_pcm_stream {
+ 	const char *stream_name;
+-#ifdef CONFIG_MACH_XIAOMI_VENUS
++#if defined(CONFIG_MACH_XIAOMI_VENUS) || defined(CONFIG_MACH_XIAOMI_ODIN)
+ 	const char *aif_name;
+ #endif
+ 	u64 formats;			/* SNDRV_PCM_FMTBIT_* */
+@@ -1298,7 +1298,7 @@ struct soc_mreg_control {
+ };
+ 
+ /* enumerated kcontrol */
+-#ifdef CONFIG_MACH_XIAOMI_VENUS
++#if defined(CONFIG_MACH_XIAOMI_VENUS) || defined(CONFIG_MACH_XIAOMI_ODIN)
+ struct soc_multi_mixer_control {
+ 	int min, max, platform_max, count;
+ 	unsigned int reg, rreg, shift, rshift, invert;
+diff --git a/include/trace/events/power.h b/include/trace/events/power.h
+index b9a9516c8..eedfec5f2 100644
+--- a/include/trace/events/power.h
++++ b/include/trace/events/power.h
+@@ -527,7 +527,7 @@ TRACE_EVENT(guest_halt_poll_ns,
+ 	trace_guest_halt_poll_ns(false, new, old)
+ #endif /* CONFIG_CPU_IDLE_GOV_HALTPOLL */
+ 
+-#ifdef CONFIG_MACH_XIAOMI_VENUS
++#if defined(CONFIG_MACH_XIAOMI_VENUS) || defined(CONFIG_MACH_XIAOMI_ODIN)
+ TRACE_EVENT(bw_hwmon_meas,
+ 
+ 	TP_PROTO(const char *name, unsigned long mbps,
+diff --git a/sound/core/jack.c b/sound/core/jack.c
+index 92a82ec64..6fb0b3cee 100644
+--- a/sound/core/jack.c
++++ b/sound/core/jack.c
+@@ -248,14 +248,14 @@ static ssize_t jack_kctl_id_read(struct file *file,
+ static const char * const jack_events_name[] = {
+ 	"HEADPHONE(0x0001)", "MICROPHONE(0x0002)", "LINEOUT(0x0004)",
+ 	"MECHANICAL(0x0008)", "VIDEOOUT(0x0010)", "LINEIN(0x0020)",
+-	#ifdef CONFIG_MACH_XIAOMI_VENUS
++	#if defined(CONFIG_MACH_XIAOMI_VENUS) || defined(CONFIG_MACH_XIAOMI_ODIN)
+ 	"OC_HPHL(0x0040)", "OC_HPHR(0x0080)", "UNSUPPORTED(0x0100)",
+ #else
+ 	"USB(0x0040)", "", "",
+ #endif
+ 	"BTN_5(0x0200)", "BTN_4(0x0400)",
+ 	"BTN_3(0x0800)", "BTN_2(0x1000)", "BTN_1(0x2000)", "BTN_0(0x4000)",
+-#ifdef CONFIG_MACH_XIAOMI_VENUS
++#if defined(CONFIG_MACH_XIAOMI_VENUS) || defined(CONFIG_MACH_XIAOMI_ODIN)
+ 	"USB(0x8000)",
+ #endif
+ };
+diff --git a/sound/soc/soc-dai.c b/sound/soc/soc-dai.c
+index 32ad144b5..20cd58a2a 100644
+--- a/sound/soc/soc-dai.c
++++ b/sound/soc/soc-dai.c
+@@ -477,7 +477,7 @@ int snd_soc_dai_compress_new(struct snd_soc_dai *dai,
+ 	if (dai->driver->ops &&
+ 	    dai->driver->ops->compress_new)
+ 		ret = dai->driver->ops->compress_new(rtd);
+-#ifdef CONFIG_MACH_XIAOMI_VENUS
++#if defined(CONFIG_MACH_XIAOMI_VENUS) || defined(CONFIG_MACH_XIAOMI_ODIN)
+ 	else if (dai->driver->compress_new)
+ 		ret = dai->driver->compress_new(rtd, rtd->id);
+ #endif
+@@ -536,7 +536,7 @@ int snd_soc_pcm_dai_probe(struct snd_soc_pcm_runtime *rtd, int order)
+ 			continue;
+ 		if (ops && ops->probe)
+ 			cb = ops->probe;
+-#ifdef CONFIG_MACH_XIAOMI_VENUS
++#if defined(CONFIG_MACH_XIAOMI_VENUS) || defined(CONFIG_MACH_XIAOMI_ODIN)
+ 		else
+ 			cb = dai->driver->probe;
+ #endif
+@@ -568,7 +568,7 @@ int snd_soc_pcm_dai_remove(struct snd_soc_pcm_runtime *rtd, int order)
+ 			continue;
+ 		if (ops && ops->remove)
+ 			cb = ops->remove;
+-#ifdef CONFIG_MACH_XIAOMI_VENUS
++#if defined(CONFIG_MACH_XIAOMI_VENUS) || defined(CONFIG_MACH_XIAOMI_ODIN)
+ 		else
+ 			cb = dai->driver->remove;
+ #endif
+diff --git a/sound/soc/soc-ops.c b/sound/soc/soc-ops.c
+index 85786cbcc..40468972d 100644
+--- a/sound/soc/soc-ops.c
++++ b/sound/soc/soc-ops.c
+@@ -851,7 +851,7 @@ int snd_soc_put_strobe(struct snd_kcontrol *kcontrol,
+ EXPORT_SYMBOL_GPL(snd_soc_put_strobe);
+ 
+ 
+-#ifdef CONFIG_MACH_XIAOMI_VENUS
++#if defined(CONFIG_MACH_XIAOMI_VENUS) || defined(CONFIG_MACH_XIAOMI_ODIN)
+ int snd_soc_info_multi_ext(struct snd_kcontrol *kcontrol, struct snd_ctl_elem_info *uinfo)
+ {
+ 	const struct soc_multi_mixer_control *mc = (const void *)kcontrol->private_value;
+diff --git a/techpack/Kbuild b/techpack/Kbuild
+index e1fe915ae..e738c82b1 100644
+--- a/techpack/Kbuild
++++ b/techpack/Kbuild
+@@ -11,6 +11,11 @@ obj-y += camera_venus/
+ header-y += camera_venus/include/uapi/
+ endif
+ 
++ifeq ($(CONFIG_MACH_XIAOMI_ODIN), y)
++obj-y += camera_venus/
++header-y += camera_venus/include/uapi/
++endif
++
+ ifeq ($(CONFIG_MACH_XIAOMI_HAYDN), y)
+ obj-y += camera_venus/
+ header-y += camera_venus/include/uapi/
+diff --git a/techpack/audio/asoc/msm-compress-q6-v2.c b/techpack/audio/asoc/msm-compress-q6-v2.c
+index 7e7c3a4e0..cb1ea5373 100644
+--- a/techpack/audio/asoc/msm-compress-q6-v2.c
++++ b/techpack/audio/asoc/msm-compress-q6-v2.c
+@@ -774,8 +774,8 @@ static void compr_event_handler(uint32_t opcode,
+ 				prtd->last_buffer = 0;
+ 			if (atomic_read(&prtd->drain)) {
+ 				if (bytes_available > 0) {
+-					pr_debug("%s: send %d partial bytes at the end",
+-						   __func__, bytes_available);
++					pr_debug("%s: send %llu partial bytes at the end",
++						   __func__, (unsigned long long)bytes_available);
+ 					atomic_set(&prtd->xrun, 0);
+ 					prtd->last_buffer = 1;
+ 					msm_compr_send_buffer(prtd);
+diff --git a/techpack/display/msm/sde/sde_rm.c b/techpack/display/msm/sde/sde_rm.c
+index f63d57145..509b93611 100644
+--- a/techpack/display/msm/sde/sde_rm.c
++++ b/techpack/display/msm/sde/sde_rm.c
+@@ -922,12 +922,12 @@ static bool _sde_rm_reserve_pp(
+ 		struct sde_rm_rsvp *rsvp,
+ 		struct sde_rm_requirements *reqs,
+ 		const struct sde_lm_cfg *lm_cfg,
+-		const struct sde_pingpong_cfg *pp_cfg,
+ 		struct sde_rm_hw_blk *lm,
+ 		struct sde_rm_hw_blk **dspp,
+ 		struct sde_rm_hw_blk **ds,
+ 		struct sde_rm_hw_blk **pp)
+ {
++	const struct sde_pingpong_cfg *pp_cfg;
+ 	struct sde_rm_hw_iter iter;
+ 
+ 	sde_rm_init_hw_iter(&iter, 0, SDE_HW_BLK_PINGPONG);
+@@ -991,7 +991,6 @@ static bool _sde_rm_check_lm_and_get_connected_blks(
+ 		u32 conn_lm_mask)
+ {
+ 	const struct sde_lm_cfg *lm_cfg = to_sde_hw_mixer(lm->hw)->cap;
+-	const struct sde_pingpong_cfg *pp_cfg;
+ 	bool ret, is_conn_primary, is_conn_secondary;
+ 	u32 lm_primary_pref, lm_secondary_pref, cwb_pref;
+ 
+@@ -1077,7 +1076,7 @@ static bool _sde_rm_check_lm_and_get_connected_blks(
+ 		return ret;
+ 
+ 	/* Reserve pp */
+-	ret = _sde_rm_reserve_pp(rm, rsvp, reqs, lm_cfg, pp_cfg, lm,
++	ret = _sde_rm_reserve_pp(rm, rsvp, reqs, lm_cfg, lm,
+ 			dspp, ds, pp);
+ 	if (!ret)
+ 		return ret;

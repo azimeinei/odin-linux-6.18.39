@@ -40,6 +40,7 @@
 /delete-node/ &pil_spss_mem;
 /delete-node/ &pil_trustedvm_mem;
 /delete-node/ &qrtr_shbuf;
+/delete-node/ &removed_mem;
 /delete-node/ &rmtfs_mem;
 /delete-node/ &xbl_aop_mem;
 
@@ -49,20 +50,16 @@
 	chassis-type = "handset";
 
 	/*
-	 * Match the stock base-DTB and overlay selectors. These values come from
-	 * the stock 5.4 Lahaina v2.1 base DT and Odin overlay; runtime ABL selection
-	 * still needs independent boot evidence.
+	 * Xiaomi ABL selects base DTB by qcom,msm-id (chipset << 16 | soc_rev) and
+	 * applies dtbo overlays by qcom,board-id (platform << 16 | subtype). The
+	 * mainline board lacks both, so stock ABL rejects it straight into fastboot.
+	 * Values copied from the stock 5.4 vendor DTs (lahaina v2.1 base, odin overlay).
 	 */
 	qcom,msm-id = <0x19f 0x20001 0x1c8 0x20001 0x1f5 0x20001>;
 	qcom,board-id = <0x10008 0x0>;
 
 	aliases {
-		serial0 = &uart2;
 		serial1 = &uart18;
-	};
-
-	chosen {
-		stdout-path = "serial0:115200n8";
 	};
 
 	gpio-keys {
@@ -179,9 +176,22 @@
 			qcom,vmid = <QCOM_SCM_VMID_MSS_MSA>;
 		};
 
-		removed_mem: memory@d8800000 {
-			/* Match stock vendor_boot: removed_region@d8800000, 160 MiB. */
-			reg = <0x0 0xd8800000 0x0 0x0a000000>;
+		/*
+		 * pstore ramoops carved from the head of bootloader-removed memory:
+		 * survives reboot, lets us read panic/console logs after a failed
+		 * no-display boot test. removed_mem shrinks by 2 MB accordingly.
+		 */
+		ramoops@0xd8800000 {
+			compatible = "ramoops";
+			reg = <0x0 0xd8800000 0x0 0x200000>;
+			console-size = <0x100000>;
+			pmsg-size = <0x80000>;
+			record-size = <0x40000>;
+			ecc-size = <16>;
+		};
+
+		removed_mem: memory@d8a00000 {
+			reg = <0x0 0xd8a00000 0x0 0x9e00000>;
 			no-map;
 		};
 
@@ -636,6 +646,10 @@
 	status = "okay";
 };
 
+&gpu_zap_shader {
+	firmware-name = "qcom/sm8350/xiaomi/odin/a660_zap.mbn";
+};
+
 &i2c13 {
 	clock-frequency = <400000>;
 
@@ -757,6 +771,12 @@
 	status = "okay";
 };
 
+&iris {
+	firmware-name = "qcom/sm8350/xiaomi/odin/vpu20_4v.mbn";
+
+	status = "okay";
+};
+
 &mpss {
 	firmware-name = "qcom/sm8350/xiaomi/odin/modem.mbn";
 
@@ -778,8 +798,7 @@
 	status = "okay";
 };
 
-&pcie0 {
-	pcie@0 {
+&pcie0_port0 {
 	reset-gpios = <&tlmm 94 GPIO_ACTIVE_LOW>;
 	wake-gpios = <&tlmm 96 GPIO_ACTIVE_LOW>;
 	aspm-no-l0s;
@@ -800,7 +819,6 @@
 
 		qcom,calibration-variant = "Xiaomi_MIX4";
 	};
-};
 };
 
 &pm8350_gpios {
@@ -1315,10 +1333,6 @@
 		output-low;
 		bias-pull-down;
 	};
-};
-
-&uart2 {
-	status = "okay";
 };
 
 &uart18 {
