@@ -6,10 +6,11 @@ This is a local proposal package only. It has not been copied to the dirty
 ## Included files
 
 - `.github/workflows/build-odin-6.18.65-k8-readonly.yml`: manual-only build
-  proposal. It applies the exact-source patch before building, uses the tested
-  Odin config, checks its SHA-256 after `olddefconfig`, verifies the K8 guard
-  and firmware, builds Image/DTB/vmlinux, and uploads only a non-sensitive
-  report.
+  proposal. It installs the pinned-compatible Odin DTS (SHA-256
+  `4e51acf2ac1687d7fbe8fbc7a8799779128acaebf3bbababf6787d78d28de75d`), applies
+  the exact-source patch and seven-symbol Round 15 seed, checks the resolved
+  config SHA after `olddefconfig`, verifies K8 guards/firmware, builds
+  Image/DTB/vmlinux/modules, and uploads only a non-sensitive report.
 - `ci/k8/odin-6.18.65-k8-verified.patch`: exact-source patch exported from the
   successful local build worktree. It includes the Odin DTB Makefile entry.
 - `ci/k8/odin-6.18.65-k8.config`: config used by the successful local build;
@@ -17,6 +18,9 @@ This is a local proposal package only. It has not been copied to the dirty
   `d95c1137b484365cbdd4e0c03a516ef1baadd45464350cc200b9d097963f938f`.
 - `ci/k8/verify_odin_k8_config.py` and
   `ci/k8/verify_odin_k8_readonly_paths.py`: corrected validators.
+- `ci/k8/apply_round15_minimal_ufs_config.py`: hash-checked seven-symbol seed
+  helper; Round 40 `olddefconfig` output SHA-256 was
+  `fb0eacfebe090d107d62332b15debd8843aa32ed71b572c30adfeb9a672ca545`.
 
 ## Required secret setup
 
@@ -29,9 +33,11 @@ Do not place plaintext firmware in a public repo or uploaded artifact.
 
 ## Provenance and safety limits
 
-The most recent GitHub K8 run `52219681887` used a config artifact with
+The first GitHub K8 run `52219681887` used a config artifact with
 `CONFIG_MACH_XIAOMI_VENUS=y` and `CONFIG_USB_DWC3_MSM=y`; it does not reproduce
-the local Odin config. The current repo worktree contains unrelated uncommitted
+the local Odin config. Follow-up run `52447905533` checked out pinned source but
+failed before config/build because all four private firmware secrets were empty.
+The current repo worktree contains unrelated uncommitted
 changes and is ahead/behind `origin/main`; leave it untouched until separately
 reviewed. The patch must first be applied and checked in a **fresh worktree** at
 the pinned source commit.

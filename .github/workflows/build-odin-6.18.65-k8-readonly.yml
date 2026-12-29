@@ -53,6 +53,7 @@ jobs:
           test "$(make -s -C "$KERNEL_SOURCE" kernelversion)" = "6.18.65"
           clang --version
           test -f arch/arm64/boot/dts/qcom/sm8350-xiaomi-odin.dts
+          echo '4e51acf2ac1687d7fbe8fbc7a8799779128acaebf3bbababf6787d78d28de75d  arch/arm64/boot/dts/qcom/sm8350-xiaomi-odin.dts' | sha256sum -c -
           install -D -m 0644 arch/arm64/boot/dts/qcom/sm8350-xiaomi-odin.dts \
             "$KERNEL_SOURCE/arch/arm64/boot/dts/qcom/sm8350-xiaomi-odin.dts"
 
@@ -88,13 +89,14 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$OUT_DIR"
-          cp ci/k8/odin-6.18.65-k8.config "$OUT_DIR/.config"
+          python3 ci/k8/apply_round15_minimal_ufs_config.py \
+            ci/k8/odin-6.18.65-k8.config "$OUT_DIR/.config"
           echo 'd95c1137b484365cbdd4e0c03a516ef1baadd45464350cc200b9d097963f938f  ci/k8/odin-6.18.65-k8.config' | sha256sum -c -
           make -C "$KERNEL_SOURCE" O="$OUT_DIR" ARCH=arm64 LLVM=1 LLVM_IAS=1 \
             KSU_PACKAGE_NAME="$KSU_PACKAGE_NAME" olddefconfig
           config_hash="$(sha256sum "$OUT_DIR/.config" | awk '{print $1}')"
           echo "final_config_sha256=$config_hash"
-          test "$config_hash" = 'd95c1137b484365cbdd4e0c03a516ef1baadd45464350cc200b9d097963f938f'
+          test "$config_hash" = 'fb0eacfebe090d107d62332b15debd8843aa32ed71b572c30adfeb9a672ca545'
           python3 ci/k8/verify_odin_k8_config.py "$OUT_DIR/.config" \
             "$KERNEL_SOURCE/prebuilts/firmware/odin/st_fts_k8.ftb" --config-only
           python3 ci/k8/verify_odin_k8_readonly_paths.py \
